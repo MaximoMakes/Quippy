@@ -1,7 +1,8 @@
 /**
- * Phase 10 + Custom Voice + Phase Music:
+ * Phase 10 + Custom Voice + Phase Music + Answer Narration:
  * Web Audio API 3-channel mixer (procedural phase music, sfx, narrator) + subtitles.
- * Supports built-in narrator personalities, user-recorded "My Voice" cues, and optional local TTS.
+ * Supports built-in narrator personalities, user-recorded "My Voice" cues,
+ * Pocket TTS / local TTS synthesis, and sequential player answer narration.
  */
 const NARRATOR_LINES = {
   professional: {
@@ -129,12 +130,21 @@ function themeForPhase(phase) {
   return MUSIC_THEMES.lobby;
 }
 
+function normalizeForSpeech(text) {
+  return String(text || "")
+    .replace(/_+/g, " blank ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 400);
+}
+
 export class QuippyAudio {
   constructor({ onSubtitle } = {}) {
     this.ctx = null;
     this.enabled = false;
     this.muted = false;
     this.musicMuted = false;
+    this.readAnswersEnabled = localStorage.getItem("quippy_read_answers") !== "0";
     this.personality = localStorage.getItem("quippy_narrator") || "custom";
     this.onSubtitle = onSubtitle || (() => {});
     this.musicGain = 0.16;
@@ -148,6 +158,8 @@ export class QuippyAudio {
     this._musicTimer = null;
     this._musicStep = 0;
     this._musicUrgent = false;
+    this._speechSeqToken = 0;
+    this._cuePromise = Promise.resolve();
   }
 
   enable() {
@@ -187,9 +199,7 @@ export class QuippyAudio {
 
   setMuted(m) {
     this.muted = m;
-    if (m && this._activeVoiceEl) {
-      try { this._activeVoiceEl.pause(); } catch {}
-    }
+    if (m) this.cancelSpeech();
     this._updateMusicGain();
   }
 
@@ -198,11 +208,35 @@ export class QuippyAudio {
     this._updateMusicGain();
   }
 
+  setReadAnswersEnabled(enabled) {
+    this.readAnswersEnabled = Boolean(enabled);
+    try { localStorage.setItem("quippy_read_answers", this.readAnswersEnabled ? "1" : "0"); } catch {}
+    if (!this.readAnswersEnabled) {
+      this.cancelSpeech();
+    }
+  }
+
   setPersonality(p) {
     if (NARRATOR_LINES[p]) {
       this.personality = p;
       try { localStorage.setItem("quippy_narrator", p); } catch {}
     }
+  }
+
+  cancelSpeech() {
+    this._speechSeqToken += 1;
+    if (this._activeVoiceEl) {
+      try {
+        this._activeVoiceEl.onended = null;
+        this._activeVoiceEl.onerror = null;
+        this._activeVoiceEl.pause();
+      } catch {}
+      this._activeVoiceEl = null;
+    }
+    if ("speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch {}
+    }
+    this._setDucked(false);
   }
 
   _startMusicLoop() {
@@ -246,18 +280,130 @@ export class QuippyAudio {
     } catch {}
   }
 
-  _speakBrowser(line) {
-    if (!this.enabled || this.muted || !("speechSynthesis" in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(line);
-      u.volume = this.narratorGain;
+  _playAudioBlob(blob) {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(blob);
+      if (this._activeVoiceEl) {
+        try { this._activeVoiceEl.pause(); } catch {}
+      }
+      const el = new Audio(url);
+      el.volume = this.narratorGain;
+      this._activeVoiceEl = el;
       this._setDucked(true);
-      u.onend = () => this._setDucked(false);
-      u.onerror = () => this._setDucked(false);
-      window.speechSynthesis.speak(u);
-    } catch {
-      this._setDucked(false);
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(guard);
+        if (this._activeVoiceEl === el) this._activeVoiceEl = null;
+        this._setDucked(false);
+        URL.revokeObjectURL(url);
+        resolve();
+      };
+      const guard = setTimeout(done, 15000);
+      el.onended = done;
+      el.onerror = done;
+      el.play().catch(done);
+    });
+  }
+
+  _speakBrowser(line) {
+    return new Promise((resolve) => {
+      if (!this.enabled || this.muted || !("speechSynthesis" in window)) {
+        resolve();
+        return;
+      }
+      const clean = normalizeForSpeech(line);
+      if (!clean) {
+        resolve();
+        return;
+      }
+      let settled = false;
+      let guard = null;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (guard) clearTimeout(guard);
+        this._setDucked(false);
+        resolve();
+      };
+      try {
+        // Brief pause after cancel() avoids Chrome dropping the next utterance
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
+        setTimeout(() => {
+          if (settled || !this.enabled || this.muted) {
+            done();
+            return;
+          }
+          const u = new SpeechSynthesisUtterance(clean);
+          u.volume = this.narratorGain;
+          this._setDucked(true);
+          const estMs = Math.min(14000, Math.max(3000, clean.length * 95 + 1500));
+          guard = setTimeout(done, estMs);
+          u.onend = done;
+          u.onerror = done;
+          window.speechSynthesis.speak(u);
+        }, 45);
+      } catch {
+        done();
+      }
+    });
+  }
+
+  async speakText(text, seqToken = null) {
+    const raw = String(text || "").trim().slice(0, 400);
+    const spoken = normalizeForSpeech(raw);
+    if (!spoken) return;
+    if (seqToken !== null && seqToken !== this._speechSeqToken) return;
+    this.onSubtitle(raw);
+    if (!this.enabled || this.muted) return;
+
+    try {
+      const ttsRes = await fetch("/api/voice/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: spoken }),
+      });
+      if (seqToken !== null && seqToken !== this._speechSeqToken) return;
+      if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
+        const blob = await ttsRes.blob();
+        if (seqToken !== null && seqToken !== this._speechSeqToken) return;
+        await this._playAudioBlob(blob);
+        return;
+      }
+    } catch {}
+
+    if (seqToken !== null && seqToken !== this._speechSeqToken) return;
+    await this._speakBrowser(spoken);
+  }
+
+  async speakSequence(lines, { delayMs = 220, waitForCue = false } = {}) {
+    if (!this.enabled || this.muted || !this.readAnswersEnabled) return;
+    const items = (lines || []).map((l) => String(l || "").trim()).filter(Boolean);
+    if (!items.length) return;
+
+    const priorCue = waitForCue ? this._cuePromise : Promise.resolve();
+    this._speechSeqToken += 1;
+    const token = this._speechSeqToken;
+
+    if (waitForCue) {
+      await priorCue.catch(() => {});
+      if (token !== this._speechSeqToken || !this.enabled || this.muted || !this.readAnswersEnabled) return;
+    } else {
+      this.cancelSpeech();
+    }
+
+    const activeToken = this._speechSeqToken;
+    for (let i = 0; i < items.length; i += 1) {
+      if (activeToken !== this._speechSeqToken || !this.enabled || this.muted || !this.readAnswersEnabled) {
+        return;
+      }
+      await this.speakText(items[i], activeToken);
+      if (i + 1 < items.length && delayMs > 0) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
     }
   }
 
@@ -267,67 +413,42 @@ export class QuippyAudio {
     if (line) this.onSubtitle(line);
     if (!this.enabled || this.muted) return;
 
-    if (this.personality === "custom") {
-      try {
-        const res = await fetch(`/api/voice/cues/${encodeURIComponent(cue)}`, { cache: "no-store" });
-        if (res.ok) {
-          const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          if (this._activeVoiceEl) {
-            try { this._activeVoiceEl.pause(); } catch {}
-          }
-          const el = new Audio(url);
-          el.volume = this.narratorGain;
-          this._activeVoiceEl = el;
-          this._setDucked(true);
-          el.onended = () => {
-            this._setDucked(false);
-            URL.revokeObjectURL(url);
-          };
-          el.onerror = () => {
-            this._setDucked(false);
-            URL.revokeObjectURL(url);
-          };
-          await el.play();
-          return;
-        }
-      } catch {
-        this._setDucked(false);
-      }
-
-      // Try optional local voice-cloning TTS endpoint if configured
-      if (line) {
+    const p = (async () => {
+      if (this.personality === "custom") {
         try {
-          const ttsRes = await fetch("/api/voice/speak", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: line, cue }),
-          });
-          if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
-            const blob = await ttsRes.blob();
-            const url = URL.createObjectURL(blob);
-            const el = new Audio(url);
-            el.volume = this.narratorGain;
-            this._activeVoiceEl = el;
-            this._setDucked(true);
-            el.onended = () => {
-              this._setDucked(false);
-              URL.revokeObjectURL(url);
-            };
-            el.onerror = () => {
-              this._setDucked(false);
-              URL.revokeObjectURL(url);
-            };
-            await el.play();
+          const res = await fetch(`/api/voice/cues/${encodeURIComponent(cue)}`, { cache: "no-store" });
+          if (res.ok) {
+            const blob = await res.blob();
+            await this._playAudioBlob(blob);
             return;
           }
         } catch {
           this._setDucked(false);
         }
-      }
-    }
 
-    if (line) this._speakBrowser(line);
+        if (line) {
+          try {
+            const ttsRes = await fetch("/api/voice/speak", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text: normalizeForSpeech(line), cue }),
+            });
+            if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
+              const blob = await ttsRes.blob();
+              await this._playAudioBlob(blob);
+              return;
+            }
+          } catch {
+            this._setDucked(false);
+          }
+        }
+      }
+
+      if (line) await this._speakBrowser(line);
+    })();
+
+    this._cuePromise = p;
+    await p;
   }
 
   playTone(freq = 520, dur = 0.12, type = "sine", vol = 0.2) {
@@ -366,6 +487,7 @@ export class QuippyAudio {
     this._musicStep = 0;
     this._musicUrgent = false;
     this._lastTickSec = null;
+    this.cancelSpeech();
 
     let cue = PHASE_TO_CUE[phase];
     if ((phase === "reveal" || phase === "final_reveal") && extra.landslide) cue = "landslide";

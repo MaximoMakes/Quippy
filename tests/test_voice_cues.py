@@ -231,5 +231,28 @@ class TestVoiceCues(unittest.TestCase):
                 os.environ["QUIPPY_VOICE_STATE_PATH"] = old_env
 
 
+
+    def test_answer_narration_endpoint_and_presentation_wiring(self) -> None:
+        # Verify /api/voice/speak handles arbitrary prompt & answer strings cleanly
+        for text in (
+            "A terrible name for a pet goldfish: blank",
+            "Option A: Three raccoons in a trench coat!",
+            "Option B: Suspiciously warm mayonnaise.",
+        ):
+            r = self.client.post("/api/voice/speak", json={"text": text})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()["fallback"], "browser")
+            self.assertEqual(r.json()["text"], text)
+
+        # Verify presentation HTML and shared audio.js include answer narration wiring
+        pres_html = self.client.get("/presentation").text
+        self.assertIn("readAnswersBtn", pres_html)
+        self.assertIn("maybeNarrateAnswers", pres_html)
+        audio_js = self.client.get("/shared/audio.js").text
+        self.assertIn("speakSequence", audio_js)
+        self.assertIn("cancelSpeech", audio_js)
+        self.assertIn("speakText", audio_js)
+
+
 if __name__ == "__main__":
     unittest.main()
