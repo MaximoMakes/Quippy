@@ -53,6 +53,7 @@
       <option value="disappointed">Narrator: Disappointed</option>
       <option value="corporate">Narrator: Corporate</option>
       <option value="unhinged">Narrator: Unhinged</option>
+      <option value="custom">Narrator: My Voice (Custom)</option>
     </select>
     <button id="motionBtn" class="quiet" type="button">Reduced Motion</button>
     <button id="contrastBtn" class="quiet" type="button">High Contrast</button>
@@ -78,6 +79,7 @@ $("audioBtn").onclick = () => {
   $("audioBtn").textContent = "Audio Enabled";
   $("audioBtn").classList.add("mint");
 };
+$("narratorSelect").value = audio.personality;
 $("narratorSelect").onchange = (e) => audio.setPersonality(e.target.value);
 $("motionBtn").onclick = () => {
   const cur = document.documentElement.getAttribute("data-motion") === "reduced";

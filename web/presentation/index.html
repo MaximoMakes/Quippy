@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quippy — Presentation</title>
+<link rel="stylesheet" href="/shared/theme.css">
+<style>
+  body { display:flex; flex-direction:column; padding:20px 32px; gap:16px; }
+  header { display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--card-border); padding-bottom:12px; gap:12px; flex-wrap:wrap; }
+  .brand { font-size:2rem; font-weight:900; letter-spacing:0.04em; color:var(--accent); }
+  .header-meta { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .controls-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .controls-bar button, .controls-bar select { padding:6px 12px; font-size:0.85rem; }
+  main { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:20px; }
+  .lobby-grid { display:grid; grid-template-columns:1.2fr 1fr; gap:28px; width:100%; max-width:1280px; align-items:start; }
+  @media (max-width: 860px) { .lobby-grid { grid-template-columns:1fr; } }
+  .qr-box { display:flex; flex-direction:column; align-items:center; gap:12px; }
+  .qr-box img { width:220px; height:220px; border-radius:16px; border:4px solid var(--accent); background:#fff6e0; }
+  .player-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:12px; width:100%; }
+  .player-card { display:flex; flex-direction:column; align-items:center; gap:8px; padding:14px; border-radius:14px; background:var(--card); border:2px solid var(--card-border); }
+  .player-card.disconnected { opacity:0.45; }
+  .avatar { width:54px; height:54px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:900; color:#120b2a; overflow:hidden; }
+  .avatar img { width:100%; height:100%; object-fit:cover; }
+  .matchup-wrap { width:100%; max-width:1100px; display:flex; flex-direction:column; gap:20px; align-items:center; }
+  .prompt-title { font-size:clamp(1.6rem, 3.2vw, 2.8rem); font-weight:900; line-height:1.2; margin:0; }
+  .vs-grid { display:grid; grid-template-columns:1fr auto 1fr; gap:18px; width:100%; align-items:stretch; }
+  @media (max-width: 760px) { .vs-grid { grid-template-columns:1fr; } }
+  .ans-card { padding:26px; border-radius:18px; background:var(--card); border:3px solid var(--card-border); display:flex; flex-direction:column; justify-content:center; gap:10px; font-size:clamp(1.2rem, 2.2vw, 1.8rem); font-weight:700; word-break:break-word; }
+  .ans-card.winner { border-color:var(--accent); box-shadow:0 0 28px rgba(255, 210, 63, 0.28); }
+  .vs-badge { align-self:center; font-size:1.5rem; font-weight:900; color:var(--accent); }
+  .scoreboard { width:100%; max-width:760px; display:flex; flex-direction:column; gap:10px; }
+  .score-row { display:flex; justify-content:space-between; align-items:center; padding:14px 20px; border-radius:14px; background:var(--card); border:2px solid var(--card-border); font-size:1.2rem; font-weight:700; }
+  .score-row.top { border-color:var(--accent); color:var(--accent); }
+  .subtitle-bar { min-height:28px; text-align:center; font-size:1rem; color:var(--mint); font-weight:700; }
+  .big-timer { font-size:2rem; font-weight:900; color:var(--accent); min-width:3ch; text-align:right; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">QUIPPY.</div>
+  <div class="header-meta">
+    <span class="pill accent" id="roomBadge">ROOM ----</span>
+    <span class="pill" id="roundBadge">LOBBY</span>
+    <span class="pill mint" id="audBadge" hidden>0 AUDIENCE</span>
+    <span class="big-timer" id="timerText"></span>
+  </div>
+  <div class="controls-bar">
+    <button id="audioBtn" class="quiet" type="button">Enable Audio</button>
+    <select id="narratorSelect" aria-label="Narrator personality">
+      <option value="professional">Narrator: Professional</option>
+      <option value="reggie">Narrator: Reggie</option>
+      <option value="disappointed">Narrator: Disappointed</option>
+      <option value="corporate">Narrator: Corporate</option>
+      <option value="unhinged">Narrator: Unhinged</option>
+      <option value="custom">Narrator: My Voice (Custom)</option>
+    </select>
+    <button id="motionBtn" class="quiet" type="button">Reduced Motion</button>
+    <button id="contrastBtn" class="quiet" type="button">High Contrast</button>
+    <button id="scaleBtn" class="quiet" type="button">Large Text</button>
+    <a id="hostLink" href="/host" target="_blank" style="color:var(--mint);font-weight:700;text-decoration:none;padding:6px 10px;">Host Dashboard ↗</a>
+  </div>
+</header>
+
+<div class="timer-bar-wrap"><div class="timer-bar-fill" id="timerBar"></div></div>
+<main id="stage"></main>
+<div class="subtitle-bar" id="subtitleBar" aria-live="polite"></div>
+
+<script type="module">
+import { QuippySocket } from "/shared/quippy-ws.js";
+import { QuippyAudio } from "/shared/audio.js";
+
+const $ = (id) => document.getElementById(id);
+const audio = new QuippyAudio({ onSubtitle: (txt) => { $("subtitleBar").textContent = txt; } });
+let playerPage = 0;
+
+$("audioBtn").onclick = () => {
+  audio.enable();
+  $("audioBtn").textContent = "Audio Enabled";
+  $("audioBtn").classList.add("mint");
+};
+$("narratorSelect").value = audio.personality;
+$("narratorSelect").onchange = (e) => audio.setPersonality(e.target.value);
+$("motionBtn").onclick = () => {
+  const cur = document.documentElement.getAttribute("data-motion") === "reduced";
+  document.documentElement.setAttribute("data-motion", cur ? "" : "reduced");
+};
+$("contrastBtn").onclick = () => {
+  const cur = document.documentElement.getAttribute("data-contrast") === "high";
+  document.documentElement.setAttribute("data-contrast", cur ? "" : "high");
+};
+$("scaleBtn").onclick = () => {
+  const cur = document.documentElement.getAttribute("data-scale") === "large";
+  document.documentElement.setAttribute("data-scale", cur ? "" : "large");
+};
+
+function esc(s) {
+  const d = document.createElement("div");
+  d.textContent = s == null ? "" : String(s);
+  return d.innerHTML;
+}
+
+async function boot() {
+  const params = new URLSearchParams(location.search);
+  let roomCode = params.get("room");
+  let presToken = params.get("token");
+  let hostToken = params.get("host_token");
+  let joinUrl = "";
+
+  if (!roomCode || !presToken) {
+    const res = await fetch("/api/rooms", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "classic", pack: "classic_comedy" }),
+    });
+    const data = await res.json();
+    roomCode = data.room_code;
+    presToken = data.presentation_token;
+    hostToken = data.host_token;
+    joinUrl = data.join_url;
+    history.replaceState(null, "", `/presentation?room=${roomCode}&token=${presToken}`);
+  } else {
+    joinUrl = `${location.origin}/play?room=${roomCode}`;
+  }
+
+  $("roomBadge").textContent = `ROOM ${roomCode}`;
+  if (hostToken) {
+    $("hostLink").href = `/host?room=${encodeURIComponent(roomCode)}&token=${encodeURIComponent(hostToken)}`;
+  }
+
+  const ws = new QuippySocket(roomCode, presToken, {
+    onState: (s) => render(s, joinUrl),
+  });
+  ws.connect();
+}
+
+function render(s, joinUrl) {
+  audio.onPhaseChange(s.phase, { landslide: s.matchup?.landslide });
+
+  $("roundBadge").textContent = s.phase === "lobby" ? "LOBBY" : `ROUND ${s.roundNum} / ${s.totalRounds}`;
+  $("audBadge").hidden = !(s.audienceCount > 0);
+  $("audBadge").textContent = `${s.audienceCount} AUDIENCE`;
+
+  const showTimer = s.secs > 0;
+  $("timerText").textContent = showTimer ? `${s.secs}s` : "";
+  const pct = s.totalSecs > 0 ? Math.max(0, Math.min(100, (s.secs / s.totalSecs) * 100)) : 0;
+  $("timerBar").style.width = showTimer ? `${pct}%` : "0%";
+  $("timerBar").classList.toggle("warn", showTimer && s.secs <= 5);
+
+  const stage = $("stage");
+  const players = s.players || [];
+
+  if (s.phase === "lobby") {
+    const pageSize = 12;
+    const totalPages = Math.max(1, Math.ceil(players.length / pageSize));
+    if (playerPage >= totalPages) playerPage = 0;
+    const slice = players.slice(playerPage * pageSize, (playerPage + 1) * pageSize);
+
+    stage.innerHTML = `
+      <div class="lobby-grid anim-pop">
+        <div class="card">
+          <h2 style="margin-top:0">Players (${players.length})</h2>
+          <div class="player-grid">
+            ${slice.map((p) => `
+              <div class="player-card ${p.connected ? "" : "disconnected"}">
+                <div class="avatar" style="background:${esc(p.color)}">
+                  ${p.customAvatar ? `<img src="${esc(p.customAvatar)}" alt="">` : esc(p.name.slice(0,3).toUpperCase())}
+                </div>
+                <div>${esc(p.name)} ${p.host ? "★" : ""}</div>
+              </div>
+            `).join("")}
+          </div>
+          ${totalPages > 1 ? `<div style="margin-top:12px"><button id="nextPageBtn" class="quiet">Page ${playerPage+1}/${totalPages} →</button></div>` : ""}
+        </div>
+        <div class="card qr-box">
+          <h2 style="margin:0">Scan to Join</h2>
+          <img src="/api/qr.svg?url=${encodeURIComponent(joinUrl)}" alt="Join QR Code">
+          <div style="font-size:1.1rem;font-weight:700;word-break:break-all">${esc(joinUrl)}</div>
+          <div class="pill accent" style="font-size:1.2rem">Code: ${esc(s.room)}</div>
+        </div>
+      </div>`;
+    const btn = $("nextPageBtn");
+    if (btn) btn.onclick = () => { playerPage = (playerPage + 1) % totalPages; render(s, joinUrl); };
+    return;
+  }
+
+  if (s.phase === "introduction") {
+    stage.innerHTML = `<div class="anim-pop"><h1 class="prompt-title">Round ${s.roundNum}</h1><p style="font-size:1.4rem;color:var(--mint)">${s.isFinalRound ? "THE LAST LASH — Double Points!" : "Get ready to write!"}</p></div>`;
+    return;
+  }
+
+  if (s.phase === "answering" || s.phase === "final_answering") {
+    stage.innerHTML = `
+      <div class="anim-pop">
+        <h1 class="prompt-title">${s.finalPrompt ? esc(s.finalPrompt) : "Check your phone for your prompts!"}</h1>
+        <p style="font-size:1.5rem;color:var(--mint)">${s.answeredCount ?? 0} OF ${s.totalWriters ?? players.length} PLAYERS DONE</p>
+      </div>`;
+    return;
+  }
+
+  if ((s.phase === "voting" || s.phase === "reveal") && s.matchup) {
+    const m = s.matchup;
+    const isRev = s.phase === "reveal";
+    const winA = isRev && m.votesA > m.votesB;
+    const winB = isRev && m.votesB > m.votesA;
+    stage.innerHTML = `
+      <div class="matchup-wrap anim-pop">
+        <div class="pill">Matchup ${m.index} of ${m.total}</div>
+        <h1 class="prompt-title">${esc(m.prompt)}</h1>
+        <div class="vs-grid">
+          <div class="ans-card ${winA ? "winner" : ""}">
+            <div>${esc(m.a)}</div>
+            ${isRev ? `<div style="font-size:1rem;color:var(--accent)">${esc(m.authorA)} • ${m.votesA} votes (+${m.pointsA})</div>` : ""}
+          </div>
+          <div class="vs-badge">VS</div>
+          <div class="ans-card ${winB ? "winner" : ""}">
+            <div>${esc(m.b)}</div>
+            ${isRev ? `<div style="font-size:1rem;color:var(--accent)">${esc(m.authorB)} • ${m.votesB} votes (+${m.pointsB})</div>` : ""}
+          </div>
+        </div>
+        ${isRev && m.landslide ? `<div class="pill accent" style="font-size:1.2rem">LANDSLIDE VICTORY!</div>` : ""}
+        ${!isRev ? `<div class="pill mint">${m.votesSubmitted} OF ${m.eligibleVoters} VOTES SUBMITTED</div>` : ""}
+      </div>`;
+    return;
+  }
+
+  if (s.phase === "final_voting" || s.phase === "final_reveal") {
+    const entries = s.finalEntries || [];
+    stage.innerHTML = `
+      <div class="matchup-wrap anim-pop">
+        <div class="pill accent">THE LAST LASH</div>
+        <h1 class="prompt-title">${esc(s.finalPrompt)}</h1>
+        <div class="scoreboard">
+          ${entries.map((e) => `
+            <div class="score-row">
+              <span>${esc(e.text)}</span>
+              ${s.phase === "final_reveal" ? `<span style="color:var(--accent)">${esc(e.author)} • ${e.votes}v (+${e.points})</span>` : ""}
+            </div>
+          `).join("")}
+        </div>
+        ${s.phase === "final_voting" ? `<div class="pill mint">${s.votesSubmitted} OF ${s.eligibleVoters} VOTED</div>` : ""}
+      </div>`;
+    return;
+  }
+
+  if (s.phase === "best_quip" && s.bestQuip) {
+    const bq = s.bestQuip;
+    stage.innerHTML = `
+      <div class="card anim-pop" style="max-width:780px">
+        <div class="pill accent">BEST QUIP OF THE GAME</div>
+        <p style="color:var(--ink-muted)">${esc(bq.prompt)}</p>
+        <h1 class="prompt-title" style="color:var(--accent)">“${esc(bq.answer)}”</h1>
+        <p style="font-size:1.3rem">— ${esc(bq.author)} (${bq.votes} votes, +${bq.points} pts)</p>
+      </div>`;
+    return;
+  }
+
+  if (s.phase === "scoreboard" || s.phase === "winner_celebration") {
+    const sorted = [...players].sort((a, b) => b.score - a.score);
+    const awards = s.awards || [];
+    stage.innerHTML = `
+      <div class="scoreboard anim-pop">
+        <h1 class="prompt-title">${s.phase === "winner_celebration" ? "FINAL PODIUM" : "SCOREBOARD"}</h1>
+        ${sorted.map((p, i) => `
+          <div class="score-row ${i === 0 ? "top" : ""}">
+            <span>#${i + 1} ${esc(p.name)}</span>
+            <span>${p.score} pts</span>
+          </div>
+        `).join("")}
+        ${awards.length ? `<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:10px">
+          ${awards.map((a) => `<span class="pill mint">${esc(a.title)}: ${esc(a.winner)}</span>`).join("")}
+        </div>` : ""}
+      </div>`;
+    return;
+  }
+
+  // Fallback for Phase 7 extra modes
+  const results = s.results || [];
+  stage.innerHTML = `
+    <div class="matchup-wrap anim-pop">
+      <div class="pill accent">${esc(s.modeName || s.mode)}</div>
+      <h1 class="prompt-title">${esc(s.prompt || "Check your phones!")}</h1>
+      ${results.length ? `<div class="scoreboard">${results.map((r) => `
+        <div class="score-row ${r.isTruth ? "top" : ""}">
+          <span>${esc(r.text)} (${esc(r.author)})</span>
+          <span>${r.votes} votes (+${r.points})</span>
+        </div>`).join("")}</div>` : ""}
+    </div>`;
+}
+
+boot();
+</script>
+</body>
+</html>

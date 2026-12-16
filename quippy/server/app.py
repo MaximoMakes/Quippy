@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -18,12 +18,30 @@ from pydantic import BaseModel
 from quippy.content.manager import ContentManager
 from quippy.core.modifiers import MODIFIERS
 from quippy.core.types import PlayerId, Role, SpectatorId
+from quippy.ai.provider import LocalVoiceTTSConfig, synthesize_voice_tts
 from quippy.storage.db import QuippyStorage
 from .auth import RateLimiter
 from .qr import qr_svg
 from .rooms import RoomManager
 
 MAX_WS_PAYLOAD_BYTES = 256 * 1024  # 256 KB
+
+VOICE_CUES = ("lobby", "intro", "answering", "voting", "reveal", "landslide", "final", "winner")
+MAX_VOICE_CLIP_BYTES = 5 * 1024 * 1024
+ALLOWED_AUDIO_MIME_TO_EXT = {
+    "audio/webm": ".webm",
+    "audio/ogg": ".ogg",
+    "audio/mpeg": ".mp3",
+    "audio/mp3": ".mp3",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/wave": ".wav",
+    "audio/mp4": ".m4a",
+}
+EXT_TO_MIME = {v: k for k, v in ALLOWED_AUDIO_MIME_TO_EXT.items()}
+EXT_TO_MIME[".mp3"] = "audio/mpeg"
+EXT_TO_MIME[".wav"] = "audio/wav"
+
 
 
 def detect_lan_ip() -> str:
@@ -78,6 +96,11 @@ class JoinRoomReq(BaseModel):
     spectator: bool = False
 
 
+class SpeakReq(BaseModel):
+    text: str
+    cue: str = ""
+
+
 def create_app(
     base_dir: Path | None = None,
     port: int = 8080,
@@ -92,6 +115,8 @@ def create_app(
     db_path = Path(env_db) if env_db else (root_dir / "data" / "quippy.db")
 
     content = ContentManager(packs_dir)
+    voice_dir = db_path.parent / "voice_cues"
+    voice_dir.mkdir(parents=True, exist_ok=True)
     storage = QuippyStorage(db_path, enabled=enable_storage)
     manager = RoomManager(content=content, storage=storage)
     limiter = RateLimiter(max_events=60, window_sec=5.0)
@@ -206,6 +231,111 @@ def create_app(
             "storage_enabled": storage.enabled,
             "lan_security_note": "LAN HTTP sessions do not provide transport encryption; deploy behind TLS (Render/Fly/Railway/reverse proxy) for public internet hosting.",
         }
+
+
+    def _find_cue_file(cue: str) -> Path | None:
+        if cue not in VOICE_CUES:
+            return None
+        for ext in (".webm", ".ogg", ".mp3", ".wav", ".m4a"):
+            cand = voice_dir / f"{cue}{ext}"
+            if cand.exists() and cand.is_file():
+                return cand
+        return None
+
+    @app.get("/api/voice/cues")
+    async def list_voice_cues() -> dict[str, Any]:
+        cues_info: dict[str, Any] = {}
+        for cue in VOICE_CUES:
+            f = _find_cue_file(cue)
+            if f:
+                cues_info[cue] = {
+                    "exists": True,
+                    "url": f"/api/voice/cues/{cue}",
+                    "mime": EXT_TO_MIME.get(f.suffix.lower(), "audio/webm"),
+                    "size": f.stat().st_size,
+                }
+            else:
+                cues_info[cue] = {"exists": False, "url": None, "mime": None, "size": 0}
+        return {
+            "cues": cues_info,
+            "tts_configured": LocalVoiceTTSConfig.from_env().is_configured,
+        }
+
+    @app.post("/api/voice/cues/{cue}")
+    async def upload_voice_cue(cue: str, request: Request, file: UploadFile | None = File(default=None)) -> dict[str, Any]:
+        if cue not in VOICE_CUES:
+            raise HTTPException(status_code=400, detail=f"Invalid cue '{cue}'. Allowed: {', '.join(VOICE_CUES)}")
+        if file is not None:
+            raw_ctype = (file.content_type or "").split(";")[0].strip().lower()
+            data = await file.read()
+        else:
+            raw_ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+            data = await request.body()
+
+        ext = ALLOWED_AUDIO_MIME_TO_EXT.get(raw_ctype)
+        if not ext:
+            raise HTTPException(status_code=415, detail=f"Unsupported audio MIME type: {raw_ctype or 'unknown'}")
+        if not data:
+            raise HTTPException(status_code=400, detail="Empty audio payload.")
+        if len(data) > MAX_VOICE_CLIP_BYTES:
+            raise HTTPException(status_code=413, detail="Audio clip exceeds 5 MB limit.")
+
+        # Remove any prior format for this cue
+        for old_ext in (".webm", ".ogg", ".mp3", ".wav", ".m4a"):
+            old_p = voice_dir / f"{cue}{old_ext}"
+            if old_p.exists():
+                old_p.unlink()
+
+        target = voice_dir / f"{cue}{ext}"
+        target.write_bytes(data)
+        return {
+            "ok": True,
+            "cue": cue,
+            "url": f"/api/voice/cues/{cue}",
+            "mime": raw_ctype,
+            "size": len(data),
+        }
+
+    @app.get("/api/voice/cues/{cue}")
+    async def get_voice_cue(cue: str) -> Response:
+        if cue not in VOICE_CUES:
+            raise HTTPException(status_code=400, detail="Invalid cue name.")
+        f = _find_cue_file(cue)
+        if not f:
+            raise HTTPException(status_code=404, detail="Voice cue not recorded.")
+        mime = EXT_TO_MIME.get(f.suffix.lower(), "audio/webm")
+        return Response(
+            content=f.read_bytes(),
+            media_type=mime,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/voice/cues/{cue}")
+    async def delete_voice_cue(cue: str) -> dict[str, Any]:
+        if cue not in VOICE_CUES:
+            raise HTTPException(status_code=400, detail="Invalid cue name.")
+        f = _find_cue_file(cue)
+        if f:
+            f.unlink()
+        return {"ok": True, "cue": cue, "deleted": f is not None}
+
+    @app.post("/api/voice/speak")
+    async def speak_voice(req: SpeakReq) -> Response:
+        cfg = LocalVoiceTTSConfig.from_env()
+        if cfg.is_configured:
+            synth = synthesize_voice_tts(req.text, cfg)
+            if synth is not None:
+                audio_bytes, ctype = synth
+                return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store"})
+        cue_file = _find_cue_file(req.cue) if req.cue else None
+        return Response(
+            content=json.dumps({
+                "fallback": "browser",
+                "cue_url": f"/api/voice/cues/{req.cue}" if cue_file else None,
+                "text": req.text,
+            }),
+            media_type="application/json",
+        )
 
     @app.get("/api/stats")
     async def get_stats() -> dict[str, Any]:

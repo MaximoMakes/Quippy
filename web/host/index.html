@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quippy — Host Dashboard</title>
+<link rel="stylesheet" href="/shared/theme.css">
+<style>
+  body { padding:20px; max-width:1100px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:800px) { .grid { grid-template-columns:1fr; } }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .player-row { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-radius:10px; background:rgba(255,255,255,0.05); }
+  .log { max-height:160px; overflow-y:auto; font-family:monospace; font-size:0.85rem; color:var(--ink-muted); }
+  a.btn-link { display:inline-block; text-decoration:none; font-weight:700; border-radius:12px; padding:8px 14px; }
+</style>
+</head>
+<body>
+<header class="row" style="justify-content:space-between">
+  <div class="row">
+    <h1 style="margin:0;color:var(--accent)">QUIPPY HOST CONTROL</h1>
+    <span id="roomInfo" class="pill">Connecting...</span>
+  </div>
+  <div class="row">
+    <a id="openPresBtn" href="/presentation" target="_blank" class="btn-link mint" style="background:var(--mint);color:#120b2a;">Open Presentation Screen ↗</a>
+    <a href="/" class="btn-link quiet" style="color:var(--ink);border:2px solid var(--card-border);">Main Menu</a>
+    <span class="pill mint" id="phasePill">LOBBY</span>
+    <span class="pill accent" id="timerPill">0s</span>
+  </div>
+</header>
+
+<div id="authBox" class="card" hidden>
+  <h3>Connect to Room</h3>
+  <div class="row">
+    <input id="roomCodeIn" placeholder="Room Code" style="text-transform:uppercase;">
+    <input id="hostTokenIn" placeholder="Host Token">
+    <button id="connectHostBtn" type="button">Connect</button>
+  </div>
+</div>
+
+<div id="dash" class="grid" hidden>
+  <section class="card">
+    <h3 style="margin-top:0">Game Controls</h3>
+    <div class="row" style="margin-bottom:12px">
+      <button id="startBtn" type="button">Start Game</button>
+      <button id="pauseBtn" class="quiet" type="button">Pause / Resume</button>
+      <button id="extendBtn" class="quiet" type="button">+15s</button>
+      <button id="skipBtn" class="quiet" type="button">Skip Phase</button>
+      <button id="nextRoundBtn" class="mint" type="button">Next Round</button>
+      <button id="endBtn" class="danger" type="button">End Game</button>
+      <button id="lobbyBtn" class="quiet" type="button">Return Lobby</button>
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <label>Mode: <select id="modeSelect"></select></label>
+      <label>Pack: <select id="packSelect"></select></label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="matureToggle"> Include 18+ Packs</label>
+      <label><input type="checkbox" id="anonToggle"> Anonymous Results</label>
+      <label><input type="checkbox" id="fastToggle"> Fast-Paced</label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h3 style="margin-top:0">Players &amp; Moderation</h3>
+    <div id="playerList" style="display:flex;flex-direction:column;gap:6px"></div>
+  </section>
+
+
+  <section class="card" style="grid-column:1 / -1;">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+      <h3 style="margin:0">Custom Voice Studio (My Voice Narrator)</h3>
+      <div class="row">
+        <select id="hostNarratorSelect" aria-label="Narrator personality">
+          <option value="custom">My Voice (Custom)</option>
+          <option value="professional">The Professional</option>
+          <option value="reggie">Reggie</option>
+          <option value="disappointed">The Disappointed Narrator</option>
+          <option value="corporate">The Corporate Executive</option>
+          <option value="unhinged">The Unhinged Announcer</option>
+        </select>
+        <span id="ttsStatusPill" class="pill">Local TTS: Off</span>
+      </div>
+    </div>
+    <p style="margin:0 0 12px;color:var(--ink-muted);font-size:0.9rem;">
+      Record or upload your own voice clips for each game cue. Select <strong>My Voice (Custom)</strong> on the Presentation screen to play them live.
+    </p>
+    <div id="voiceCueList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px;"></div>
+  </section>
+
+  <section class="card">
+    <h3 style="margin-top:0">Network Diagnostics</h3>
+    <pre id="diagOut" class="log">Loading...</pre>
+  </section>
+
+  <section class="card">
+    <h3 style="margin-top:0">Admin Event Log</h3>
+    <div id="adminLog" class="log"></div>
+  </section>
+</div>
+
+<script type="module">
+import { QuippySocket } from "/shared/quippy-ws.js";
+import { QuippyAudio } from "/shared/audio.js";
+
+
+      };
+
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "quiet";
+      upBtn.style.padding = "5px 10px";
+      upBtn.style.fontSize = "0.85rem";
+      upBtn.textContent = "Upload";
+      upBtn.onclick = () => fileIn.click();
+
+      btns.append(recBtn, upBtn, fileIn);
+
+      if (info.exists) {
+        const playBtn = document.createElement("button");
+        playBtn.type = "button";
+        playBtn.className = "mint";
+        playBtn.style.padding = "5px 10px";
+        playBtn.style.fontSize = "0.85rem";
+        playBtn.textContent = "Play";
+        playBtn.onclick = () => {
+          hostAudio.enable();
+          new Audio(`/api/voice/cues/${cue}?t=${Date.now()}`).play().catch(() => {});
+        };
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "danger";
+        delBtn.style.padding = "5px 10px";
+        delBtn.style.fontSize = "0.85rem";
+        delBtn.textContent = "Delete";
+        delBtn.onclick = async () => {
+          await fetch(`/api/voice/cues/${cue}`, { method: "DELETE" });
+          await refreshVoiceCues();
+        };
+        btns.append(playBtn, delBtn);
+      }
+
+      row.append(top, btns);
+      box.appendChild(row);
+    }
+  } catch {}
+}
+
+async function toggleRecord(cue) {
+  if (activeRecorder) {
+    activeRecorder.stop();
+    activeRecorder = null;
+    activeCue = null;
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    alert("Microphone recording is not supported in this browser/context (requires HTTPS or localhost). Use Upload instead.");
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks = [];
+    const mr = new MediaRecorder(stream);
+    activeRecorder = mr;
+    activeCue = cue;
+    mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+    mr.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
+      await fetch(`/api/voice/cues/${cue}`, {
+        method: "POST",
+        headers: { "Content-Type": (blob.type || "audio/webm").split(";")[0] },
+        body: blob,
+      });
+      await refreshVoiceCues();
+    };
+    mr.start();
+    await refreshVoiceCues();
+  } catch (err) {
+    alert("Microphone access denied: " + (err.message || err));
+  }
+}
+
+refreshVoiceCues();
+
+
+const $ = (id) => document.getElementById(id);
+let sock = null;
+let cur = null;
+
+function esc(s) {
+  const d = document.createElement("div");
+  d.textContent = s == null ? "" : String(s);
+  return d.innerHTML;
+}
+
+async function loadDiag() {
+  const res = await fetch("/api/diagnostics");
+  $("diagOut").textContent = JSON.stringify(await res.json(), null, 2);
+}
+
+function connect(room, token) {
+  $("authBox").hidden = true;
+  $("dash").hidden = false;
+  try {
+    const existing = JSON.parse(sessionStorage.getItem("quippy_host_session") || "{}");
+    sessionStorage.setItem("quippy_host_session", JSON.stringify({
+      ...existing,
+      room_code: room,
+      host_token: token,
+    }));
+  } catch {}
+  sock = new QuippySocket(room, token, {
+    onState: (s) => render(s),
+    onAck: (a) => { if (!a.ok && a.error) alert(a.error); },
+  });
+  sock.connect();
+  loadDiag();
+}
+
+function render(s) {
+  cur = s;
+  $("roomInfo").textContent = `Room ${s.room} • ${s.mode}`;
+  $("phasePill").textContent = s.phase.toUpperCase();
+  $("timerPill").textContent = s.paused ? `PAUSED (${s.secs}s)` : `${s.secs}s`;
+
+  if (s.presentationToken) {
+    $("openPresBtn").href = `/presentation?room=${encodeURIComponent(s.room)}&token=${encodeURIComponent(s.presentationToken)}`;
+  }
+
+  if (s.modes && $("modeSelect").options.length === 0) {
+    for (const m of s.modes) {
+      $("modeSelect").add(new Option(m.name, m.id));
+    }
+  }
+  $("modeSelect").value = s.mode;
+
+  if (s.packs) {
+    $("packSelect").innerHTML = "";
+    for (const p of s.packs) {
+      $("packSelect").add(new Option(`${p.name} (${p.active})`, p.id));
+    }
+    $("packSelect").value = s.activePack;
+  }
+
+  $("matureToggle").checked = !!s.includeMature;
+  $("anonToggle").checked = !!s.settings?.anonymous_results;
+  $("fastToggle").checked = !!s.settings?.fast_paced;
+
+  const list = $("playerList");
+  list.innerHTML = "";
+  for (const p of s.playerStatuses || []) {
+    const row = document.createElement("div");
+    row.className = "player-row";
+    row.innerHTML = `<span><strong>${esc(p.name)}</strong> (${esc(p.status)}) • ${p.score} pts</span>`;
+    const acts = document.createElement("div");
+    acts.className = "row";
+    const kick = document.createElement("button");
+    kick.className = "danger";
+    kick.textContent = "Kick";
+    kick.style.padding = "4px 10px";
+    kick.onclick = () => { if (confirm(`Kick ${p.name}?`)) sock.send("kick_player", { player_id: p.id }); };
+    acts.appendChild(kick);
+    row.appendChild(acts);
+    list.appendChild(row);
+  }
+
+  $("adminLog").innerHTML = (s.adminLog || []).map((l) => `<div>${esc(JSON.stringify(l))}</div>`).join("");
+}
+
+$("startBtn").onclick = () => sock.send("start", {});
+$("pauseBtn").onclick = () => sock.send(cur?.paused ? "resume" : "pause", {});
+$("extendBtn").onclick = () => sock.send("extend_time", { ms: 15000 });
+$("skipBtn").onclick = () => sock.send("skip_phase", {});
+$("nextRoundBtn").onclick = () => sock.send("next_round", {});
+$("endBtn").onclick = () => { if (confirm("End the current game?")) sock.send("end_game", {}); };
+$("lobbyBtn").onclick = () => sock.send("return_lobby", {});
+$("modeSelect").onchange = (e) => sock.send("switch_mode", { mode: e.target.value });
+$("packSelect").onchange = (e) => sock.send("select_pack", { pack: e.target.value });
+$("matureToggle").onchange = (e) => sock.send("select_pack", { pack: $("packSelect").value, include_mature: e.target.checked });
+$("anonToggle").onchange = (e) => sock.send("configure", { anonymous_results: e.target.checked });
+$("fastToggle").onchange = (e) => sock.send("configure", { fast_paced: e.target.checked });
+
+const params = new URLSearchParams(location.search);
+let initRoom = params.get("room");
+let initToken = params.get("token");
+if (!initRoom || !initToken) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem("quippy_host_session") || "{}");
+    if (saved.room_code && saved.host_token) {
+      initRoom = saved.room_code;
+      initToken = saved.host_token;
+    }
+  } catch {}
+}
+
+if (initRoom && initToken) {
+  connect(initRoom, initToken);
+} else {
+  $("authBox").hidden = false;
+  $("connectHostBtn").onclick = () => connect($("roomCodeIn").value.trim().toUpperCase(), $("hostTokenIn").value.trim());
+}
+
+const hostAudio = new QuippyAudio();
+$("hostNarratorSelect").value = hostAudio.personality;
+$("hostNarratorSelect").onchange = (e) => hostAudio.setPersonality(e.target.value);
+
+const CUE_LABELS = {
+  lobby: "Lobby Welcome",
+  intro: "Round Intro",
+  answering: "Answering Start",
+  voting: "Voting Start",
+  reveal: "Matchup Reveal",
+  landslide: "Landslide!",
+  final: "The Last Lash",
+  winner: "Winner Podium",
+};
+
+let activeRecorder = null;
+let activeCue = null;
+
+async function refreshVoiceCues() {
+  try {
+    const res = await fetch("/api/voice/cues");
+    if (!res.ok) return;
+    const data = await res.json();
+    $("ttsStatusPill").textContent = data.tts_configured ? "Local TTS: Connected" : "Local TTS: Browser Fallback";
+    const box = $("voiceCueList");
+    box.innerHTML = "";
+    for (const [cue, info] of Object.entries(data.cues || {})) {
+      const row = document.createElement("div");
+      row.className = "player-row";
+      row.style.flexDirection = "column";
+      row.style.alignItems = "stretch";
+      row.style.gap = "6px";
+
+      const top = document.createElement("div");
+      top.className = "row";
+      top.style.justifyContent = "space-between";
+      top.innerHTML = `<strong>${esc(CUE_LABELS[cue] || cue)}</strong><span class="pill ${info.exists ? "mint" : ""}">${info.exists ? "Recorded" : "Not recorded"}</span>`;
+
+      const btns = document.createElement("div");
+      btns.className = "row";
+
+      const recBtn = document.createElement("button");
+      recBtn.type = "button";
+      recBtn.style.padding = "5px 10px";
+      recBtn.style.fontSize = "0.85rem";
+      const isRec = activeRecorder && activeCue === cue;
+      recBtn.textContent = isRec ? "Stop" : "Record";
+      if (isRec) recBtn.className = "danger";
+      recBtn.onclick = () => toggleRecord(cue);
+
+      const fileIn = document.createElement("input");
+      fileIn.type = "file";
+      fileIn.accept = "audio/*";
+      fileIn.hidden = true;
+      fileIn.onchange = async () => {
+        if (!fileIn.files || !fileIn.files[0]) return;
+        const fd = new FormData();
+        fd.append("file", fileIn.files[0]);
+        const up = await fetch(`/api/voice/cues/${cue}`, { method: "POST", body: fd });
+        if (!up.ok) { const e = await up.json().catch(() => ({})); alert(e.detail || "Upload failed"); }
+        await refreshVoiceCues();
+</script>
+</body>
+</html>

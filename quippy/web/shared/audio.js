@@ -1,43 +1,78 @@
 /**
- * Phase 10: Web Audio API 3-channel mixer (music, sfx, narrator) + subtitles.
- * Works 100% offline with zero external audio dependencies.
+ * Phase 10 + Custom Voice: Web Audio API 3-channel mixer (music, sfx, narrator) + subtitles.
+ * Supports built-in narrator personalities, user-recorded "My Voice" cues, and optional local TTS.
  */
 const NARRATOR_LINES = {
   professional: {
     lobby: "Welcome to Quippy! Scan the QR code to join the lobby.",
+    intro: "Get ready! A new round is about to begin.",
     answering: "Prompts are out. Give us your funniest answers!",
     voting: "Time to vote! Pick the sharpest quip on the screen.",
-    reveal_landslide: "A total landslide! Unanimous crowd favorite!",
-    winner_celebration: "And there is your champion! What a match!",
+    reveal: "Let's see how everyone voted!",
+    landslide: "A total landslide! Unanimous crowd favorite!",
+    final: "The Last Lash! Everyone answers the final prompt!",
+    winner: "And there is your champion! What a match!",
   },
   disappointed: {
     lobby: "Oh, we're doing this again. Fine. Join the room.",
+    intro: "New round. Lower your expectations.",
     answering: "Try to actually be funny this time. Clock is ticking.",
     voting: "Please pick the least terrible option.",
-    reveal_landslide: "Wow, one of you actually tried. Landslide.",
-    winner_celebration: "Congratulations, I suppose. Someone won.",
+    reveal: "Well, those were certainly choices.",
+    landslide: "Wow, one of you actually tried. Landslide.",
+    final: "Final round. Do try to wake up.",
+    winner: "Congratulations, I suppose. Someone won.",
   },
   corporate: {
     lobby: "Onboarding stakeholders into the comedy synergy room.",
+    intro: "Initiating next sprint of humor deliverables.",
     answering: "Please submit your Q4 humorous deliverables.",
     voting: "Let's align on the highest-ROI quip.",
-    reveal_landslide: "Unanimous executive buy-in! Synergy achieved!",
-    winner_celebration: "Promoted to Chief Comedy Officer!",
+    reveal: "Reviewing stakeholder consensus metrics.",
+    landslide: "Unanimous executive buy-in! Synergy achieved!",
+    final: "Final all-hands alignment round!",
+    winner: "Promoted to Chief Comedy Officer!",
   },
   unhinged: {
     lobby: "EVERYBODY GET IN HERE! CHAOS AWAITS!",
+    intro: "BRACE YOURSELVES! NEXT ROUND INCOMING!!",
     answering: "TYPE LIKE YOUR LIFE DEPENDS ON IT!!",
     voting: "CHOOSE! NO MERCY! ONLY ONE SURVIVES!",
-    reveal_landslide: "TOTAL ANNIHILATION! LANDSLIDE VICTORY!!",
-    winner_celebration: "BOW BEFORE THE SUPREME CHAMPION OF COMEDY!!",
+    reveal: "THE CROWD HAS SPOKEN!!",
+    landslide: "TOTAL ANNIHILATION! LANDSLIDE VICTORY!!",
+    final: "THE FINAL SHOWDOWN!! NO HOLDING BACK!!",
+    winner: "BOW BEFORE THE SUPREME CHAMPION OF COMEDY!!",
   },
   reggie: {
     lobby: "Toronto's finest questionable game show is live! Jump in!",
+    intro: "Alright, new round—let's keep the momentum rolling.",
     answering: "Alright folks, cook up something spicy.",
     voting: "Let's see who actually brought the heat.",
-    reveal_landslide: "Clean sweep! Not even close, baby!",
-    winner_celebration: "That's a wrap! Take a bow, legend!",
+    reveal: "Oh, let's see who got the votes!",
+    landslide: "Clean sweep! Not even close, baby!",
+    final: "Last Lash time—double points on the line!",
+    winner: "That's a wrap! Take a bow, legend!",
   },
+  custom: {
+    lobby: "Welcome to Quippy! Scan the QR code to join.",
+    intro: "New round starting now!",
+    answering: "Prompts are out—write your best answer!",
+    voting: "Time to vote!",
+    reveal: "Let's see the results!",
+    landslide: "Landslide victory!",
+    final: "Final round—The Last Lash!",
+    winner: "We have a winner!",
+  },
+};
+
+const PHASE_TO_CUE = {
+  lobby: "lobby",
+  introduction: "intro",
+  answering: "answering",
+  voting: "voting",
+  reveal: "reveal",
+  final_answering: "final",
+  winner_celebration: "winner",
 };
 
 export class QuippyAudio {
@@ -45,12 +80,14 @@ export class QuippyAudio {
     this.ctx = null;
     this.enabled = false;
     this.muted = false;
-    this.personality = "professional";
+    this.personality = localStorage.getItem("quippy_narrator") || "professional";
     this.onSubtitle = onSubtitle || (() => {});
     this.musicGain = 0.25;
     this.sfxGain = 0.5;
-    this.narratorGain = 0.8;
+    this.narratorGain = 0.85;
     this._lastPhase = null;
+    this._activeVoiceEl = null;
+    this._ducked = false;
   }
 
   enable() {
@@ -66,10 +103,83 @@ export class QuippyAudio {
 
   setMuted(m) {
     this.muted = m;
+    if (m && this._activeVoiceEl) {
+      try { this._activeVoiceEl.pause(); } catch {}
+    }
   }
 
   setPersonality(p) {
-    if (NARRATOR_LINES[p]) this.personality = p;
+    if (NARRATOR_LINES[p]) {
+      this.personality = p;
+      try { localStorage.setItem("quippy_narrator", p); } catch {}
+    }
+  }
+
+  _speakBrowser(line) {
+    if (!this.enabled || this.muted || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(line);
+      u.volume = this.narratorGain;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }
+
+  async playNarratorCue(cue, fallbackText = "") {
+    const bank = NARRATOR_LINES[this.personality] || NARRATOR_LINES.professional;
+    const line = fallbackText || bank[cue] || "";
+    if (line) this.onSubtitle(line);
+    if (!this.enabled || this.muted) return;
+
+    if (this.personality === "custom") {
+      try {
+        const res = await fetch(`/api/voice/cues/${encodeURIComponent(cue)}`, { cache: "no-store" });
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          if (this._activeVoiceEl) {
+            try { this._activeVoiceEl.pause(); } catch {}
+          }
+          const el = new Audio(url);
+          el.volume = this.narratorGain;
+          this._activeVoiceEl = el;
+          this._ducked = true;
+          el.onended = () => {
+            this._ducked = false;
+            URL.revokeObjectURL(url);
+          };
+          el.onerror = () => {
+            this._ducked = false;
+            URL.revokeObjectURL(url);
+          };
+          await el.play();
+          return;
+        }
+      } catch {}
+
+      // Try optional local voice-cloning TTS endpoint if configured
+      if (line) {
+        try {
+          const ttsRes = await fetch("/api/voice/speak", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: line, cue }),
+          });
+          if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
+            const blob = await ttsRes.blob();
+            const url = URL.createObjectURL(blob);
+            const el = new Audio(url);
+            el.volume = this.narratorGain;
+            this._activeVoiceEl = el;
+            el.onended = () => URL.revokeObjectURL(url);
+            await el.play();
+            return;
+          }
+        } catch {}
+      }
+    }
+
+    if (line) this._speakBrowser(line);
   }
 
   playTone(freq = 520, dur = 0.12, type = "sine", vol = 0.2) {
@@ -79,7 +189,8 @@ export class QuippyAudio {
       const gain = this.ctx.createGain();
       osc.type = type;
       osc.frequency.value = freq;
-      gain.gain.setValueAtTime(vol * this.sfxGain, this.ctx.currentTime);
+      const duckScale = this._ducked ? 0.35 : 1.0;
+      gain.gain.setValueAtTime(vol * this.sfxGain * duckScale, this.ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
@@ -91,20 +202,10 @@ export class QuippyAudio {
   onPhaseChange(phase, extra = {}) {
     if (phase === this._lastPhase) return;
     this._lastPhase = phase;
-    const bank = NARRATOR_LINES[this.personality] || NARRATOR_LINES.professional;
-    let key = phase;
-    if (phase === "reveal" && extra.landslide) key = "reveal_landslide";
-    const line = bank[key];
-    if (line) {
-      this.onSubtitle(line);
-      if (this.enabled && !this.muted && "speechSynthesis" in window) {
-        try {
-          window.speechSynthesis.cancel();
-          const u = new SpeechSynthesisUtterance(line);
-          u.volume = this.narratorGain;
-          window.speechSynthesis.speak(u);
-        } catch {}
-      }
+    let cue = PHASE_TO_CUE[phase];
+    if (phase === "reveal" && extra.landslide) cue = "landslide";
+    if (cue) {
+      this.playNarratorCue(cue);
     }
     if (phase === "reveal" && extra.landslide) {
       this.playTone(523.25, 0.12, "triangle", 0.3);
