@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from quippy.content.manager import ContentManager
 from quippy.core.modifiers import MODIFIERS
 from quippy.core.types import PlayerId, Role, SpectatorId
-from quippy.ai.provider import LocalVoiceTTSConfig, synthesize_voice_tts
+from quippy.ai.provider import LocalVoiceTTSConfig, is_pocket_tts_ready, synthesize_speech
 from quippy.storage.db import QuippyStorage
 from .auth import RateLimiter
 from .qr import qr_svg
@@ -265,17 +265,26 @@ def create_app(
         return {
             "cues": cues_info,
             "tts_configured": LocalVoiceTTSConfig.from_env().is_configured,
+            "pocket_tts_ready": is_pocket_tts_ready(base_dir),
         }
 
     @app.post("/api/voice/cues/{cue}")
-    async def upload_voice_cue(cue: str, request: Request, file: UploadFile | None = File(default=None)) -> dict[str, Any]:
+    async def upload_voice_cue(cue: str, request: Request) -> dict[str, Any]:
         if cue not in VOICE_CUES:
             raise HTTPException(status_code=400, detail=f"Invalid cue '{cue}'. Allowed: {', '.join(VOICE_CUES)}")
-        if file is not None:
-            raw_ctype = (file.content_type or "").split(";")[0].strip().lower()
-            data = await file.read()
+        req_ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if req_ctype == "multipart/form-data":
+            try:
+                form = await request.form()
+            except RuntimeError as exc:
+                raise HTTPException(status_code=415, detail="Multipart uploads require python-multipart; send raw audio body instead.") from exc
+            up_file = form.get("file")
+            if up_file is None or not hasattr(up_file, "read"):
+                raise HTTPException(status_code=400, detail="Missing 'file' field in multipart form.")
+            raw_ctype = (getattr(up_file, "content_type", "") or "").split(";")[0].strip().lower()
+            data = await up_file.read()
         else:
-            raw_ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+            raw_ctype = req_ctype
             data = await request.body()
 
         ext = ALLOWED_AUDIO_MIME_TO_EXT.get(raw_ctype)
@@ -332,11 +341,10 @@ def create_app(
     @app.post("/api/voice/speak")
     async def speak_voice(req: SpeakReq) -> Response:
         cfg = LocalVoiceTTSConfig.from_env()
-        if cfg.is_configured:
-            synth = synthesize_voice_tts(req.text, cfg)
-            if synth is not None:
-                audio_bytes, ctype = synth
-                return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store"})
+        synth = synthesize_speech(req.text, base_dir=base_dir, config=cfg)
+        if synth is not None:
+            audio_bytes, ctype = synth
+            return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store"})
         cue_file = _find_cue_file(req.cue) if req.cue else None
         return Response(
             content=json.dumps({
