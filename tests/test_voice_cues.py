@@ -43,7 +43,11 @@ class TestVoiceCues(unittest.TestCase):
     def test_upload_list_serve_delete_and_validation(self) -> None:
         init = self.client.get("/api/voice/cues")
         self.assertEqual(init.status_code, 200)
-        self.assertFalse(init.json()["cues"]["lobby"]["exists"])
+        # Bundled cues from Recording (134).m4a exist out of the box
+        for bundled in ("lobby", "answering", "reveal", "landslide", "winner"):
+            self.assertTrue(init.json()["cues"][bundled]["exists"], bundled)
+            self.assertEqual(init.json()["cues"][bundled]["source"], "bundled")
+        self.assertFalse(init.json()["cues"]["intro"]["exists"])
 
         # Multipart upload
         up = self.client.post(
@@ -100,7 +104,9 @@ class TestVoiceCues(unittest.TestCase):
         d = self.client.delete("/api/voice/cues/lobby")
         self.assertEqual(d.status_code, 200)
         self.assertTrue(d.json()["deleted"])
-        self.assertEqual(self.client.get("/api/voice/cues/lobby").status_code, 404)
+        # Deleting user override restores bundled default; unrecorded cue returns 404
+        self.assertEqual(self.client.get("/api/voice/cues/lobby").status_code, 200)
+        self.assertEqual(self.client.get("/api/voice/cues/intro").status_code, 404)
 
     def test_speak_fallback_and_local_tts_hook(self) -> None:
         # Without QUIPPY_TTS_URL -> graceful browser fallback JSON

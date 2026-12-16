@@ -358,9 +358,12 @@ async function refreshVoiceCues() {
       fileIn.hidden = true;
       fileIn.onchange = async () => {
         if (!fileIn.files || !fileIn.files[0]) return;
-        const fd = new FormData();
-        fd.append("file", fileIn.files[0]);
-        const up = await fetch(`/api/voice/cues/${cue}`, { method: "POST", body: fd });
+        const f = fileIn.files[0];
+        const up = await fetch(`/api/voice/cues/${cue}`, {
+          method: "POST",
+          headers: { "Content-Type": (f.type || "audio/mpeg").split(";")[0] },
+          body: f,
+        });
         if (!up.ok) { const e = await up.json().catch(() => ({})); alert(e.detail || "Upload failed"); }
         await refreshVoiceCues();
 </script>

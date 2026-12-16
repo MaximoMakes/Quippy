@@ -54,14 +54,14 @@ const NARRATOR_LINES = {
     winner: "That's a wrap! Take a bow, legend!",
   },
   custom: {
-    lobby: "Welcome to Quippy! Scan the QR code to join.",
+    lobby: "Welcome to Quippy! Grab your phones, scan the code on the screen, and get ready to prove you're actually funny.",
     intro: "New round starting now!",
-    answering: "Prompts are out—write your best answer!",
+    answering: "Time is ticking down—lock in your best answer before it's too late!",
     voting: "Time to vote!",
-    reveal: "Let's see the results!",
-    landslide: "Landslide victory!",
+    reveal: "Ooh, that was a rough matchup...",
+    landslide: "Unbelievable! That's a total landslide victory!",
     final: "Final round—The Last Lash!",
-    winner: "We have a winner!",
+    winner: "Give it up for tonight's undisputed Quippy champion!",
   },
 };
 
@@ -80,7 +80,7 @@ export class QuippyAudio {
     this.ctx = null;
     this.enabled = false;
     this.muted = false;
-    this.personality = localStorage.getItem("quippy_narrator") || "professional";
+    this.personality = localStorage.getItem("quippy_narrator") || "custom";
     this.onSubtitle = onSubtitle || (() => {});
     this.musicGain = 0.25;
     this.sfxGain = 0.5;

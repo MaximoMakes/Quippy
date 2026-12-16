@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -117,6 +117,7 @@ def create_app(
     content = ContentManager(packs_dir)
     voice_dir = db_path.parent / "voice_cues"
     voice_dir.mkdir(parents=True, exist_ok=True)
+    default_voice_dir = pkg_dir / "assets" / "default_voice_cues"
     storage = QuippyStorage(db_path, enabled=enable_storage)
     manager = RoomManager(content=content, storage=storage)
     limiter = RateLimiter(max_events=60, window_sec=5.0)
@@ -233,23 +234,28 @@ def create_app(
         }
 
 
-    def _find_cue_file(cue: str) -> Path | None:
+    def _find_cue_file(cue: str) -> tuple[Path, str] | None:
         if cue not in VOICE_CUES:
             return None
-        for ext in (".webm", ".ogg", ".mp3", ".wav", ".m4a"):
-            cand = voice_dir / f"{cue}{ext}"
-            if cand.exists() and cand.is_file():
-                return cand
+        for folder, source in ((voice_dir, "uploaded"), (default_voice_dir, "bundled")):
+            if not folder.exists():
+                continue
+            for ext in (".webm", ".ogg", ".mp3", ".wav", ".m4a"):
+                cand = folder / f"{cue}{ext}"
+                if cand.exists() and cand.is_file():
+                    return cand, source
         return None
 
     @app.get("/api/voice/cues")
     async def list_voice_cues() -> dict[str, Any]:
         cues_info: dict[str, Any] = {}
         for cue in VOICE_CUES:
-            f = _find_cue_file(cue)
-            if f:
+            found = _find_cue_file(cue)
+            if found:
+                f, src = found
                 cues_info[cue] = {
                     "exists": True,
+                    "source": src,
                     "url": f"/api/voice/cues/{cue}",
                     "mime": EXT_TO_MIME.get(f.suffix.lower(), "audio/webm"),
                     "size": f.stat().st_size,
@@ -262,14 +268,22 @@ def create_app(
         }
 
     @app.post("/api/voice/cues/{cue}")
-    async def upload_voice_cue(cue: str, request: Request, file: UploadFile | None = File(default=None)) -> dict[str, Any]:
+    async def upload_voice_cue(cue: str, request: Request) -> dict[str, Any]:
         if cue not in VOICE_CUES:
             raise HTTPException(status_code=400, detail=f"Invalid cue '{cue}'. Allowed: {', '.join(VOICE_CUES)}")
-        if file is not None:
-            raw_ctype = (file.content_type or "").split(";")[0].strip().lower()
-            data = await file.read()
+        req_ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if req_ctype == "multipart/form-data":
+            try:
+                form = await request.form()
+            except RuntimeError as exc:
+                raise HTTPException(status_code=415, detail="Multipart uploads require python-multipart; send raw audio body instead.") from exc
+            up_file = form.get("file")
+            if up_file is None or not hasattr(up_file, "read"):
+                raise HTTPException(status_code=400, detail="Missing 'file' field in multipart form.")
+            raw_ctype = (getattr(up_file, "content_type", "") or "").split(";")[0].strip().lower()
+            data = await up_file.read()
         else:
-            raw_ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+            raw_ctype = req_ctype
             data = await request.body()
 
         ext = ALLOWED_AUDIO_MIME_TO_EXT.get(raw_ctype)
@@ -300,9 +314,10 @@ def create_app(
     async def get_voice_cue(cue: str) -> Response:
         if cue not in VOICE_CUES:
             raise HTTPException(status_code=400, detail="Invalid cue name.")
-        f = _find_cue_file(cue)
-        if not f:
+        found = _find_cue_file(cue)
+        if not found:
             raise HTTPException(status_code=404, detail="Voice cue not recorded.")
+        f, _src = found
         mime = EXT_TO_MIME.get(f.suffix.lower(), "audio/webm")
         return Response(
             content=f.read_bytes(),
@@ -314,10 +329,13 @@ def create_app(
     async def delete_voice_cue(cue: str) -> dict[str, Any]:
         if cue not in VOICE_CUES:
             raise HTTPException(status_code=400, detail="Invalid cue name.")
-        f = _find_cue_file(cue)
-        if f:
-            f.unlink()
-        return {"ok": True, "cue": cue, "deleted": f is not None}
+        deleted = False
+        for ext in (".webm", ".ogg", ".mp3", ".wav", ".m4a"):
+            cand = voice_dir / f"{cue}{ext}"
+            if cand.exists():
+                cand.unlink()
+                deleted = True
+        return {"ok": True, "cue": cue, "deleted": deleted}
 
     @app.post("/api/voice/speak")
     async def speak_voice(req: SpeakReq) -> Response:
