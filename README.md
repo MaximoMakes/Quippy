@@ -57,6 +57,14 @@ docker run -p 8080:8080 -e PORT=8080 -v quippy_data:/data quippy:5.5
      - `QUIPPY_TTS_VOICE_ID=my_voice`
    - `POST /api/voice/speak` will synthesize dynamic lines in your cloned voice, or fall back cleanly when offline.
 
+3. **Bundled `my_voice.safetensors` + Live CPU Synthesis (`pocket-tts`)**:
+   - `quippy/assets/default_voice_cues/my_voice.safetensors` is bundled in the repository.
+   - To enable live CPU `pocket-tts` synthesis for dynamic lines via `/api/voice/speak`, install the optional voice dependencies:
+     ```bash
+     pip install -r requirements-voice.txt
+     ```
+   - `requirements.txt` intentionally excludes `pocket-tts` and PyTorch so cloud deployments on Render's Free tier (512 MB RAM) build quickly without running out of memory; without `requirements-voice.txt`, Quippy automatically uses the 5 bundled `.mp3` voice cues and browser speech fallback.
+
 ## Running Tests
 
 ```bash

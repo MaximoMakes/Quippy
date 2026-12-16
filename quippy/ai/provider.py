@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import array
+import io
 import json
 import os
 import random
+import threading
 import urllib.request
+import wave
 from dataclasses import dataclass
-from typing import Protocol
+from pathlib import Path
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -34,6 +39,98 @@ class LocalVoiceTTSConfig:
     @property
     def is_configured(self) -> bool:
         return bool(self.tts_url)
+
+
+_POCKET_LOCK = threading.Lock()
+_POCKET_CACHE: dict[str, Any] = {
+    "model": None,
+    "state_path": None,
+    "voice_state": None,
+}
+
+
+def resolve_voice_state_path(base_dir: Path | None = None) -> Path | None:
+    """Locate my_voice.safetensors from QUIPPY_VOICE_STATE_PATH or bundled assets."""
+    env_path = os.environ.get("QUIPPY_VOICE_STATE_PATH", "").strip()
+    if env_path:
+        p = Path(env_path)
+        return p if p.is_file() else None
+
+    candidates: list[Path] = []
+    if base_dir is not None:
+        candidates.append(base_dir / "quippy" / "assets" / "default_voice_cues" / "my_voice.safetensors")
+        candidates.append(base_dir / "assets" / "default_voice_cues" / "my_voice.safetensors")
+    candidates.append(
+        Path(__file__).resolve().parent.parent / "assets" / "default_voice_cues" / "my_voice.safetensors"
+    )
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _pcm_to_wav_bytes(samples: Any, sample_rate: int = 24000) -> bytes:
+    """Convert a 1D float/int tensor, ndarray, or sequence into 16-bit mono WAV bytes."""
+    if hasattr(samples, "detach"):
+        samples = samples.detach().cpu().numpy()
+    if hasattr(samples, "tolist"):
+        raw = samples.tolist()
+    else:
+        raw = list(samples)
+
+    pcm = array.array("h")
+    for v in raw:
+        fv = float(v)
+        if fv > 1.0:
+            fv = 1.0
+        elif fv < -1.0:
+            fv = -1.0
+        pcm.append(int(fv * 32767.0))
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(int(sample_rate) or 24000)
+        wf.writeframes(pcm.tobytes())
+    return buf.getvalue()
+
+
+def synthesize_pocket_tts(
+    text: str,
+    voice_state_path: Path | None = None,
+    base_dir: Path | None = None,
+) -> tuple[bytes, str] | None:
+    """Synthesize speech on CPU using pocket_tts + my_voice.safetensors if both are present."""
+    clean = text.strip()[:500]
+    if not clean:
+        return None
+    state_path = voice_state_path or resolve_voice_state_path(base_dir=base_dir)
+    if state_path is None or not state_path.is_file():
+        return None
+
+    try:
+        from pocket_tts import TTSModel
+    except ImportError:
+        return None
+
+    resolved_str = str(state_path.resolve())
+    try:
+        with _POCKET_LOCK:
+            model = _POCKET_CACHE["model"]
+            if model is None:
+                model = TTSModel.load_model()
+                _POCKET_CACHE["model"] = model
+            if _POCKET_CACHE["state_path"] != resolved_str or _POCKET_CACHE["voice_state"] is None:
+                _POCKET_CACHE["voice_state"] = model.get_state_for_audio_prompt(resolved_str)
+                _POCKET_CACHE["state_path"] = resolved_str
+            voice_state = _POCKET_CACHE["voice_state"]
+            audio = model.generate_audio(voice_state, clean)
+            sr = getattr(model, "sample_rate", 24000)
+        wav_bytes = _pcm_to_wav_bytes(audio, sample_rate=sr)
+        return wav_bytes, "audio/wav"
+    except Exception:
+        return None
 
 
 def synthesize_voice_tts(
@@ -70,6 +167,18 @@ def synthesize_voice_tts(
     except Exception:
         return None
     return None
+
+
+def synthesize_speech(
+    text: str,
+    base_dir: Path | None = None,
+    config: LocalVoiceTTSConfig | None = None,
+) -> tuple[bytes, str] | None:
+    """Try Pocket TTS (if installed + my_voice.safetensors present), then QUIPPY_TTS_URL."""
+    pocket = synthesize_pocket_tts(text, base_dir=base_dir)
+    if pocket is not None:
+        return pocket
+    return synthesize_voice_tts(text, config=config)
 
 
 class LocalAIProvider(Protocol):

@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from quippy.content.manager import ContentManager
 from quippy.core.modifiers import MODIFIERS
 from quippy.core.types import PlayerId, Role, SpectatorId
-from quippy.ai.provider import LocalVoiceTTSConfig, synthesize_voice_tts
+from quippy.ai.provider import LocalVoiceTTSConfig, synthesize_speech
 from quippy.storage.db import QuippyStorage
 from .auth import RateLimiter
 from .qr import qr_svg
@@ -340,11 +340,10 @@ def create_app(
     @app.post("/api/voice/speak")
     async def speak_voice(req: SpeakReq) -> Response:
         cfg = LocalVoiceTTSConfig.from_env()
-        if cfg.is_configured:
-            synth = synthesize_voice_tts(req.text, cfg)
-            if synth is not None:
-                audio_bytes, ctype = synth
-                return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store"})
+        synth = synthesize_speech(req.text, base_dir=base_dir, config=cfg)
+        if synth is not None:
+            audio_bytes, ctype = synth
+            return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store"})
         cue_file = _find_cue_file(req.cue) if req.cue else None
         return Response(
             content=json.dumps({

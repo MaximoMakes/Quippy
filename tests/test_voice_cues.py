@@ -133,5 +133,103 @@ class TestVoiceCues(unittest.TestCase):
                 os.environ["QUIPPY_TTS_URL"] = old_url
 
 
+
+    def test_pocket_tts_voice_state_discovery_and_speak(self) -> None:
+        import sys
+        import types
+        from quippy.ai import provider
+
+        root = Path(self.tmp.name)
+        old_env = os.environ.pop("QUIPPY_VOICE_STATE_PATH", None)
+        old_url = os.environ.pop("QUIPPY_TTS_URL", None)
+        try:
+            # 1. Falls back to bundled my_voice.safetensors when base_dir has none
+            default_found = provider.resolve_voice_state_path(base_dir=root)
+            self.assertIsNotNone(default_found)
+            assert default_found is not None
+            self.assertEqual(default_found.name, "my_voice.safetensors")
+
+            # 2. Bundled under base_dir -> discovered
+            bundled = root / "quippy" / "assets" / "default_voice_cues" / "my_voice.safetensors"
+            bundled.parent.mkdir(parents=True, exist_ok=True)
+            bundled.write_bytes(b"safetensors-dummy")
+            self.assertEqual(provider.resolve_voice_state_path(base_dir=root), bundled)
+
+            # 3. QUIPPY_VOICE_STATE_PATH overrides bundled path
+            custom_state = root / "custom_voice.safetensors"
+            custom_state.write_bytes(b"custom-dummy")
+            os.environ["QUIPPY_VOICE_STATE_PATH"] = str(custom_state)
+            self.assertEqual(provider.resolve_voice_state_path(base_dir=root), custom_state)
+
+            # Missing env path -> returns None
+            os.environ["QUIPPY_VOICE_STATE_PATH"] = str(root / "missing.safetensors")
+            self.assertIsNone(provider.resolve_voice_state_path(base_dir=root))
+            os.environ["QUIPPY_VOICE_STATE_PATH"] = str(custom_state)
+
+            # 4. Without pocket_tts installed -> graceful browser fallback
+            fb = self.client.post("/api/voice/speak", json={"text": "Dynamic quip line", "cue": "lobby"})
+            self.assertEqual(fb.status_code, 200)
+            self.assertEqual(fb.json()["fallback"], "browser")
+
+            # 5. With mocked pocket_tts module -> synthesizes WAV on CPU
+            class _FakeTensor:
+                def __init__(self, vals):
+                    self._vals = vals
+                def detach(self):
+                    return self
+                def cpu(self):
+                    return self
+                def numpy(self):
+                    return self
+                def tolist(self):
+                    return self._vals
+
+            class _FakeTTSModel:
+                sample_rate = 24000
+                @classmethod
+                def load_model(cls):
+                    return cls()
+                def get_state_for_audio_prompt(self, path):
+                    return {"loaded_from": path}
+                def generate_audio(self, state, text):
+                    return _FakeTensor([0.0, 0.25, -0.25, 0.5, -0.5])
+
+            fake_mod = types.ModuleType("pocket_tts")
+            fake_mod.TTSModel = _FakeTTSModel
+            sys.modules["pocket_tts"] = fake_mod
+            provider._POCKET_CACHE.update({"model": None, "state_path": None, "voice_state": None})
+            try:
+                res = self.client.post("/api/voice/speak", json={"text": "Dynamic quip line", "cue": "lobby"})
+                self.assertEqual(res.status_code, 200)
+                self.assertIn("audio/wav", res.headers["content-type"])
+                self.assertTrue(res.content.startswith(b"RIFF"))
+                self.assertIn(b"WAVE", res.content[:16])
+            finally:
+                sys.modules.pop("pocket_tts", None)
+                provider._POCKET_CACHE.update({"model": None, "state_path": None, "voice_state": None})
+        finally:
+            os.environ.pop("QUIPPY_VOICE_STATE_PATH", None)
+            if old_env is not None:
+                os.environ["QUIPPY_VOICE_STATE_PATH"] = old_env
+            if old_url is not None:
+                os.environ["QUIPPY_TTS_URL"] = old_url
+
+
+
+    def test_bundled_my_voice_safetensors_auto_discovered(self) -> None:
+        from quippy.ai import provider
+
+        old_env = os.environ.pop("QUIPPY_VOICE_STATE_PATH", None)
+        try:
+            found = provider.resolve_voice_state_path()
+            self.assertIsNotNone(found)
+            assert found is not None
+            self.assertTrue(found.is_file())
+            self.assertEqual(found.name, "my_voice.safetensors")
+        finally:
+            if old_env is not None:
+                os.environ["QUIPPY_VOICE_STATE_PATH"] = old_env
+
+
 if __name__ == "__main__":
     unittest.main()

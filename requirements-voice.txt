@@ -1,0 +1,4 @@
+# Optional CPU voice-cloning dependencies (install locally or on >2 GB RAM hosts).
+# Intentionally separate from requirements.txt so Render Free tier (512 MB RAM) stays lightweight.
+pocket-tts
+scipy

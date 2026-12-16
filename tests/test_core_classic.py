@@ -228,5 +228,62 @@ class TestClassicCore(unittest.TestCase):
         self.assertEqual(game.phase, Phase.REVEAL)
 
 
+
+    def test_custom_avatar_validation_and_projections(self) -> None:
+        clock = FakeClock()
+        settings = ClassicSettings(total_rounds=1, min_players=2, include_intro=False)
+        game = ClassicGame(RoomCode("AVTR"), prompts=PROMPTS, clock=clock, seed=5, settings=settings)
+        p1, _ = game.add_player("Alice")
+        p2, _ = game.add_player("Bob")
+        assert p1 and p2
+
+        # Reject invalid prefix and oversized payload
+        bad_type = game.handle_player_command(p1.id, "custom_avatar", {"data": "data:image/svg+xml;base64,PHN2Zz4="})
+        self.assertFalse(bad_type.ok)
+        self.assertEqual(bad_type.code, "INVALID_AVATAR")
+
+        too_big = game.handle_player_command(
+            p1.id, "custom_avatar", {"data": "data:image/png;base64," + ("A" * 250_001)}
+        )
+        self.assertFalse(too_big.ok)
+        self.assertEqual(too_big.code, "PAYLOAD_TOO_LARGE")
+
+        # Accept valid JPEG/PNG/WebP data URLs
+        png_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        ok_res = game.handle_player_command(p1.id, "custom_avatar", {"data": png_url})
+        self.assertTrue(ok_res.ok)
+
+        p1_proj = game.project_for_player(p1.id)
+        self.assertEqual(p1_proj["customAvatar"], png_url)
+        self.assertTrue(p1_proj["hasCustomAvatar"])
+
+        # Clear avatar works in lobby
+        clr = game.handle_player_command(p1.id, "clear_avatar", {})
+        self.assertTrue(clr.ok)
+        self.assertIsNone(game.project_for_player(p1.id)["customAvatar"])
+
+        # Re-set avatar for Alice and run to REVEAL to verify matchup authorAvatar fields
+        jpeg_url = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD="
+        self.assertTrue(game.handle_player_command(p1.id, "custom_avatar", {"data": jpeg_url}).ok)
+
+        self.assertTrue(game.handle_host_command(p1.id, "start", {}).ok)
+        # Cannot change avatar once game started
+        self.assertFalse(game.handle_player_command(p2.id, "custom_avatar", {"data": png_url}).ok)
+
+        # Advance to REVEAL
+        clock.advance(100_000)
+        game.tick()
+        self.assertEqual(game.phase, Phase.VOTING)
+        game.tick()
+        self.assertEqual(game.phase, Phase.REVEAL)
+        pres = game.project_for_presentation()
+        m = pres["matchup"]
+        self.assertIn("authorColorA", m)
+        self.assertIn("authorAvatarA", m)
+        self.assertIn("authorColorB", m)
+        self.assertIn("authorAvatarB", m)
+        self.assertEqual(jpeg_url, m["authorAvatarA"] if m["authorA"] == "Alice" else m["authorAvatarB"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -767,7 +767,9 @@ class ClassicGame(GameMode):
         if cmd_type == "custom_avatar":
             if self.phase != Phase.LOBBY:
                 return CommandResult(False, "Avatars can only be changed in the lobby.", "INVALID_PHASE")
-            data = str(payload.get("data", ""))
+            data = str(payload.get("data", "")).strip()
+            if not data.startswith(("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")):
+                return CommandResult(False, "Avatar must be a PNG, JPEG, or WebP image.", "INVALID_AVATAR")
             if len(data) > 250_000:
                 return CommandResult(False, "Avatar image too large.", "PAYLOAD_TOO_LARGE")
             p.custom_avatar_data = data
@@ -1175,7 +1177,9 @@ class ClassicGame(GameMode):
             "modifiers": list(self.active_modifiers),
         }
 
-        if screen == "answer":
+        if screen == "waiting":
+            out["customAvatar"] = p.custom_avatar_data
+        elif screen == "answer":
             if self.phase == Phase.FINAL_ANSWERING:
                 out["prompt"] = self.final_prompt
                 out["finalRound"] = True
@@ -1352,6 +1356,10 @@ class ClassicGame(GameMode):
                         "votesB": vb_disp,
                         "authorA": "Anonymous" if self.settings.anonymous_results else (pa.name if pa else "?"),
                         "authorB": "Anonymous" if self.settings.anonymous_results else (pb.name if pb else "?"),
+                        "authorColorA": "#5eead4" if self.settings.anonymous_results else (pa.avatar_color if pa else "#4dabf7"),
+                        "authorColorB": "#5eead4" if self.settings.anonymous_results else (pb.avatar_color if pb else "#4dabf7"),
+                        "authorAvatarA": None if self.settings.anonymous_results else (pa.custom_avatar_data if pa else None),
+                        "authorAvatarB": None if self.settings.anonymous_results else (pb.custom_avatar_data if pb else None),
                         "pointsA": pts_a_disp,
                         "pointsB": pts_b_disp,
                         "landslide": m.landslide,
@@ -1387,6 +1395,8 @@ class ClassicGame(GameMode):
                 "prompt": bq.prompt,
                 "answer": bq.answer,
                 "author": author.name if author else "?",
+                "authorColor": author.avatar_color if author else "#ffd23f",
+                "authorAvatar": author.custom_avatar_data if author else None,
                 "votes": bq.votes,
                 "totalVoters": bq.total_voters,
                 "points": bq.points_earned,

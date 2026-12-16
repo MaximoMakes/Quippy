@@ -1,5 +1,6 @@
 /**
- * Phase 10 + Custom Voice: Web Audio API 3-channel mixer (music, sfx, narrator) + subtitles.
+ * Phase 10 + Custom Voice + Phase Music:
+ * Web Audio API 3-channel mixer (procedural phase music, sfx, narrator) + subtitles.
  * Supports built-in narrator personalities, user-recorded "My Voice" cues, and optional local TTS.
  */
 const NARRATOR_LINES = {
@@ -72,33 +73,116 @@ const PHASE_TO_CUE = {
   voting: "voting",
   reveal: "reveal",
   final_answering: "final",
+  final_voting: "voting",
+  final_reveal: "reveal",
   winner_celebration: "winner",
 };
+
+// Procedural phase themes (frequencies in Hz, stepped arpeggios + bass)
+const MUSIC_THEMES = {
+  lobby: {
+    stepMs: 280,
+    wave: "triangle",
+    notes: [261.63, 329.63, 392.0, 493.88, 349.23, 440.0, 523.25, 440.0],
+    bass: [130.81, 0, 174.61, 0, 196.0, 0, 130.81, 0],
+  },
+  introduction: {
+    stepMs: 230,
+    wave: "triangle",
+    notes: [329.63, 392.0, 523.25, 659.25, 587.33, 493.88, 523.25, 0],
+    bass: [130.81, 130.81, 196.0, 196.0],
+  },
+  answering: {
+    stepMs: 240,
+    urgentStepMs: 175,
+    wave: "sine",
+    notes: [392.0, 440.0, 493.88, 440.0, 392.0, 329.63, 349.23, 392.0],
+    bass: [196.0, 0, 146.83, 0, 164.81, 0, 146.83, 0],
+  },
+  voting: {
+    stepMs: 260,
+    urgentStepMs: 185,
+    wave: "triangle",
+    notes: [293.66, 349.23, 440.0, 349.23, 329.63, 392.0, 493.88, 392.0],
+    bass: [146.83, 0, 164.81, 0, 174.61, 0, 196.0, 0],
+  },
+  reveal: {
+    stepMs: 220,
+    wave: "triangle",
+    notes: [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.0, 783.99],
+    bass: [130.81, 0, 196.0, 0, 174.61, 0, 196.0, 0],
+  },
+  celebration: {
+    stepMs: 200,
+    wave: "triangle",
+    notes: [523.25, 659.25, 783.99, 1046.5, 783.99, 880.0, 1046.5, 0],
+    bass: [130.81, 196.0, 261.63, 196.0],
+  },
+};
+
+function themeForPhase(phase) {
+  if (phase === "answering" || phase === "final_answering") return MUSIC_THEMES.answering;
+  if (phase === "voting" || phase === "final_voting") return MUSIC_THEMES.voting;
+  if (phase === "reveal" || phase === "final_reveal") return MUSIC_THEMES.reveal;
+  if (phase === "best_quip" || phase === "winner_celebration") return MUSIC_THEMES.celebration;
+  if (phase === "introduction" || phase === "scoreboard") return MUSIC_THEMES.introduction;
+  return MUSIC_THEMES.lobby;
+}
 
 export class QuippyAudio {
   constructor({ onSubtitle } = {}) {
     this.ctx = null;
     this.enabled = false;
     this.muted = false;
+    this.musicMuted = false;
     this.personality = localStorage.getItem("quippy_narrator") || "custom";
     this.onSubtitle = onSubtitle || (() => {});
-    this.musicGain = 0.25;
+    this.musicGain = 0.16;
     this.sfxGain = 0.5;
     this.narratorGain = 0.85;
     this._lastPhase = null;
+    this._lastTickSec = null;
     this._activeVoiceEl = null;
     this._ducked = false;
+    this._musicGainNode = null;
+    this._musicTimer = null;
+    this._musicStep = 0;
+    this._musicUrgent = false;
   }
 
   enable() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) this.ctx = new AC();
+      if (AC) {
+        this.ctx = new AC();
+        this._musicGainNode = this.ctx.createGain();
+        this._musicGainNode.gain.value = this._targetMusicGain();
+        this._musicGainNode.connect(this.ctx.destination);
+      }
     }
     if (this.ctx && this.ctx.state === "suspended") {
       this.ctx.resume().catch(() => {});
     }
     this.enabled = true;
+    this._updateMusicGain();
+    this._startMusicLoop();
+  }
+
+  _targetMusicGain() {
+    if (!this.enabled || this.muted || this.musicMuted) return 0;
+    return this._ducked ? this.musicGain * 0.28 : this.musicGain;
+  }
+
+  _updateMusicGain() {
+    if (!this.ctx || !this._musicGainNode) return;
+    const now = this.ctx.currentTime;
+    this._musicGainNode.gain.cancelScheduledValues(now);
+    this._musicGainNode.gain.setTargetAtTime(this._targetMusicGain(), now, 0.08);
+  }
+
+  _setDucked(d) {
+    this._ducked = d;
+    this._updateMusicGain();
   }
 
   setMuted(m) {
@@ -106,6 +190,12 @@ export class QuippyAudio {
     if (m && this._activeVoiceEl) {
       try { this._activeVoiceEl.pause(); } catch {}
     }
+    this._updateMusicGain();
+  }
+
+  setMusicMuted(m) {
+    this.musicMuted = m;
+    this._updateMusicGain();
   }
 
   setPersonality(p) {
@@ -115,14 +205,60 @@ export class QuippyAudio {
     }
   }
 
+  _startMusicLoop() {
+    if (this._musicTimer) return;
+    const stepFn = () => {
+      this._musicTimer = null;
+      if (!this.enabled) return;
+      const theme = themeForPhase(this._lastPhase || "lobby");
+      const interval = (this._musicUrgent && theme.urgentStepMs) ? theme.urgentStepMs : theme.stepMs;
+
+      if (this.ctx && this._musicGainNode && !this.muted && !this.musicMuted) {
+        const now = this.ctx.currentTime;
+        const note = theme.notes[this._musicStep % theme.notes.length];
+        const bass = theme.bass[this._musicStep % theme.bass.length];
+        if (note > 0) {
+          this._playMusicVoice(note * (this._musicUrgent ? 1.05946 : 1), theme.wave, 0.16, 0.35, now);
+        }
+        if (bass > 0) {
+          this._playMusicVoice(bass, "sine", 0.22, 0.45, now);
+        }
+        this._musicStep += 1;
+      }
+      this._musicTimer = setTimeout(stepFn, interval);
+    };
+    this._musicTimer = setTimeout(stepFn, 150);
+  }
+
+  _playMusicVoice(freq, type, dur, vol, startTime) {
+    try {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, startTime);
+      gain.gain.setValueAtTime(0.001, startTime);
+      gain.gain.linearRampToValueAtTime(vol, startTime + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
+      osc.connect(gain);
+      gain.connect(this._musicGainNode);
+      osc.start(startTime);
+      osc.stop(startTime + dur + 0.02);
+    } catch {}
+  }
+
   _speakBrowser(line) {
     if (!this.enabled || this.muted || !("speechSynthesis" in window)) return;
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(line);
       u.volume = this.narratorGain;
+      this._setDucked(true);
+      u.onend = () => this._setDucked(false);
+      u.onerror = () => this._setDucked(false);
       window.speechSynthesis.speak(u);
-    } catch {}
+    } catch {
+      this._setDucked(false);
+    }
   }
 
   async playNarratorCue(cue, fallbackText = "") {
@@ -143,19 +279,21 @@ export class QuippyAudio {
           const el = new Audio(url);
           el.volume = this.narratorGain;
           this._activeVoiceEl = el;
-          this._ducked = true;
+          this._setDucked(true);
           el.onended = () => {
-            this._ducked = false;
+            this._setDucked(false);
             URL.revokeObjectURL(url);
           };
           el.onerror = () => {
-            this._ducked = false;
+            this._setDucked(false);
             URL.revokeObjectURL(url);
           };
           await el.play();
           return;
         }
-      } catch {}
+      } catch {
+        this._setDucked(false);
+      }
 
       // Try optional local voice-cloning TTS endpoint if configured
       if (line) {
@@ -171,11 +309,21 @@ export class QuippyAudio {
             const el = new Audio(url);
             el.volume = this.narratorGain;
             this._activeVoiceEl = el;
-            el.onended = () => URL.revokeObjectURL(url);
+            this._setDucked(true);
+            el.onended = () => {
+              this._setDucked(false);
+              URL.revokeObjectURL(url);
+            };
+            el.onerror = () => {
+              this._setDucked(false);
+              URL.revokeObjectURL(url);
+            };
             await el.play();
             return;
           }
-        } catch {}
+        } catch {
+          this._setDucked(false);
+        }
       }
     }
 
@@ -199,20 +347,42 @@ export class QuippyAudio {
     } catch {}
   }
 
+  onTimerTick(secs, activeTimedPhase = false) {
+    const urgent = activeTimedPhase && secs > 0 && secs <= 5;
+    this._musicUrgent = urgent;
+    if (!urgent) {
+      this._lastTickSec = null;
+      return;
+    }
+    if (secs !== this._lastTickSec) {
+      this._lastTickSec = secs;
+      this.playTone(secs === 1 ? 880 : 660, 0.08, "triangle", 0.22);
+    }
+  }
+
   onPhaseChange(phase, extra = {}) {
     if (phase === this._lastPhase) return;
     this._lastPhase = phase;
+    this._musicStep = 0;
+    this._musicUrgent = false;
+    this._lastTickSec = null;
+
     let cue = PHASE_TO_CUE[phase];
-    if (phase === "reveal" && extra.landslide) cue = "landslide";
+    if ((phase === "reveal" || phase === "final_reveal") && extra.landslide) cue = "landslide";
     if (cue) {
       this.playNarratorCue(cue);
     }
-    if (phase === "reveal" && extra.landslide) {
+    if ((phase === "reveal" || phase === "final_reveal") && extra.landslide) {
       this.playTone(523.25, 0.12, "triangle", 0.3);
       setTimeout(() => this.playTone(659.25, 0.12, "triangle", 0.3), 110);
       setTimeout(() => this.playTone(783.99, 0.22, "triangle", 0.35), 220);
-    } else if (phase === "answering" || phase === "voting") {
+    } else if (phase === "answering" || phase === "voting" || phase === "final_answering" || phase === "final_voting") {
       this.playTone(440, 0.1, "sine", 0.2);
+    } else if (phase === "winner_celebration") {
+      this.playTone(523.25, 0.14, "triangle", 0.3);
+      setTimeout(() => this.playTone(659.25, 0.14, "triangle", 0.3), 120);
+      setTimeout(() => this.playTone(783.99, 0.14, "triangle", 0.3), 240);
+      setTimeout(() => this.playTone(1046.5, 0.28, "triangle", 0.35), 360);
     }
   }
 }

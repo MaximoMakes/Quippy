@@ -20,6 +20,11 @@
   canvas#doodlePad { background:#ffffff; border-radius:14px; border:3px solid var(--mint); touch-action:none; width:100%; height:240px; }
   .draft-badge { font-size:0.8rem; color:var(--mint); min-height:1.2em; }
   .error-box { color:var(--warn); font-weight:700; min-height:1.3em; }
+  .avatar-box { display:flex; flex-direction:column; align-items:center; gap:10px; padding:14px; }
+  .avatar-preview { width:78px; height:78px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.4rem; font-weight:900; color:#120b2a; border:3px solid var(--accent); overflow:hidden; background:var(--mint); }
+  .avatar-preview img { width:100%; height:100%; object-fit:cover; }
+  .avatar-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  .avatar-actions button { padding:8px 14px; font-size:0.85rem; }
 </style>
 </head>
 <body>
@@ -41,6 +46,15 @@
   </div>
   <h2 style="margin:0">You're in!</h2>
   <p id="waitDesc" style="margin:0;color:var(--ink-muted)">Waiting for the host to start.</p>
+  <div class="card avatar-box">
+    <div class="avatar-preview" id="myAvatarPreview">?</div>
+    <input id="avatarFileInput" type="file" accept="image/*" hidden>
+    <div class="avatar-actions">
+      <button id="uploadAvatarBtn" class="quiet" type="button">Upload Photo</button>
+      <button id="clearAvatarBtn" class="quiet" type="button" hidden>Use Initials</button>
+    </div>
+    <div id="avatarStatus" style="font-size:0.78rem;color:var(--ink-muted)">Profile picture appears on the big screen</div>
+  </div>
   <div id="hostLobbyControls" class="card" hidden>
     <div style="display:flex;gap:8px;justify-content:center;align-items:center;margin-bottom:10px">
       <button id="roundsDown" class="quiet" type="button">−</button>
@@ -125,6 +139,36 @@ function draftKey(s) {
   return `quippy_draft_${s.room}_${s.roundNum}_${(s.prompt || "").slice(0, 32)}`;
 }
 
+// Profile picture resize + square center-crop helper
+function resizeAvatarFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const size = 160;
+      const off = document.createElement("canvas");
+      off.width = size;
+      off.height = size;
+      const octx = off.getContext("2d");
+      const side = Math.min(img.width, img.height);
+      const sx = (img.width - side) / 2;
+      const sy = (img.height - side) / 2;
+      octx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+      let dataUrl = off.toDataURL("image/jpeg", 0.82);
+      if (dataUrl.length > 240000) {
+        dataUrl = off.toDataURL("image/jpeg", 0.6);
+      }
+      resolve(dataUrl);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Could not read image."));
+    };
+    img.src = url;
+  });
+}
+
 // Doodle touch canvas
 const canvas = $("doodlePad");
 const ctx = canvas.getContext("2d");
@@ -183,6 +227,22 @@ function renderState(s) {
     $("whoPill").textContent = s.name;
     $("hostLobbyControls").hidden = !s.host;
     $("roundsVal").textContent = `${s.rounds || 2} Rounds`;
+
+    const prev = $("myAvatarPreview");
+    prev.style.background = s.color || "var(--mint)";
+    if (s.customAvatar) {
+      prev.innerHTML = "";
+      const img = document.createElement("img");
+      img.src = s.customAvatar;
+      img.alt = s.name || "Avatar";
+      prev.appendChild(img);
+      $("clearAvatarBtn").hidden = false;
+      $("avatarStatus").textContent = "Photo saved!";
+    } else {
+      prev.textContent = (s.name || "?").slice(0, 3).toUpperCase();
+      $("clearAvatarBtn").hidden = true;
+      $("avatarStatus").textContent = "Profile picture appears on the big screen";
+    }
     return;
   }
   if (s.screen === "answer") {
@@ -262,6 +322,26 @@ function renderState(s) {
   $("holdScorePill").textContent = `${s.score ?? 0} pts`;
   $("holdNote").textContent = s.note || "Watch the big screen!";
 }
+
+$("uploadAvatarBtn").onclick = () => $("avatarFileInput").click();
+$("avatarFileInput").onchange = async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file || !sock) return;
+  $("avatarStatus").textContent = "Uploading...";
+  try {
+    const dataUrl = await resizeAvatarFile(file);
+    haptic();
+    sock.send("custom_avatar", { data: dataUrl });
+  } catch (err) {
+    $("errBox").textContent = err.message || "Could not process image.";
+  }
+};
+$("clearAvatarBtn").onclick = () => {
+  if (!sock) return;
+  haptic();
+  sock.send("clear_avatar", {});
+};
 
 $("joinBtn").onclick = () => join(false);
 $("specBtn").onclick = () => join(true);
