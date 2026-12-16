@@ -36,6 +36,7 @@ class RoomSession:
     include_mature: bool = False
     active_modifiers: list[str] = field(default_factory=list)
     recorded_finish: bool = False
+    presentation_token: str = ""
     sockets: dict[str, WebSocket] = field(default_factory=dict)  # token -> WebSocket
     admin_log: list[dict[str, Any]] = field(default_factory=list)
 
@@ -80,10 +81,10 @@ class RoomManager:
             else:
                 game = cls(rc, clock=self.clock, seed=seed)  # type: ignore[call-arg]
 
-        session = RoomSession(code=rc, game=game, active_pack=pack_id)
-        self.rooms[rc] = session
         host_tok = self.tokens.issue(rc, Role.HOST, "__host__")
         pres_tok = self.tokens.issue(rc, Role.PRESENTATION, "__presentation__")
+        session = RoomSession(code=rc, game=game, active_pack=pack_id, presentation_token=pres_tok.token)
+        self.rooms[rc] = session
         return session, host_tok, pres_tok
 
     def get_room(self, code: str) -> RoomSession | None:
@@ -171,6 +172,7 @@ class RoomManager:
             d["modes"] = self.registry.list_modes()
             d["activeModifiers"] = list(room.active_modifiers)
             d["adminLog"] = room.admin_log[-20:]
+            d["presentationToken"] = room.presentation_token
             return d
         if st.role == Role.PRESENTATION:
             d = room.game.project_for_presentation()

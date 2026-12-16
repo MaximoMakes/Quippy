@@ -116,7 +116,7 @@ async function boot() {
     presToken = data.presentation_token;
     hostToken = data.host_token;
     joinUrl = data.join_url;
-    history.replaceState(null, "", `/?room=${roomCode}&token=${presToken}`);
+    history.replaceState(null, "", `/presentation?room=${roomCode}&token=${presToken}`);
   } else {
     joinUrl = `${location.origin}/play?room=${roomCode}`;
   }

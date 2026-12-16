@@ -34,7 +34,13 @@ class TestServerNetworking(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_http_routes_qr_and_diagnostics(self) -> None:
-        self.assertEqual(self.client.get("/").status_code, 200)
+        menu = self.client.get("/")
+        self.assertEqual(menu.status_code, 200)
+        self.assertIn("Join a Game", menu.text)
+        self.assertIn("Host a Game", menu.text)
+        pres = self.client.get("/presentation")
+        self.assertEqual(pres.status_code, 200)
+        self.assertIn("Quippy — Presentation", pres.text)
         self.assertEqual(self.client.get("/play").status_code, 200)
         self.assertEqual(self.client.get("/host").status_code, 200)
         qr = self.client.get("/api/qr.svg?url=http://192.168.1.10:8080/play?room=ABCD")
@@ -67,7 +73,8 @@ class TestServerNetworking(unittest.TestCase):
             self.client.websocket_connect(f"/ws/{code}?token={players[2]['token']}") as ws_p3,
         ):
             self.assertEqual(ws_pres.receive_json()["data"]["phase"], "lobby")
-            ws_host.receive_json()
+            host_init = ws_host.receive_json()
+            self.assertEqual(host_init["data"]["presentationToken"], pres_tok)
             ws_p1.receive_json()
             ws_p2.receive_json()
             ws_p3.receive_json()

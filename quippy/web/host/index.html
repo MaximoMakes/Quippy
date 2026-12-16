@@ -12,15 +12,18 @@
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   .player-row { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-radius:10px; background:rgba(255,255,255,0.05); }
   .log { max-height:160px; overflow-y:auto; font-family:monospace; font-size:0.85rem; color:var(--ink-muted); }
+  a.btn-link { display:inline-block; text-decoration:none; font-weight:700; border-radius:12px; padding:8px 14px; }
 </style>
 </head>
 <body>
 <header class="row" style="justify-content:space-between">
-  <div>
+  <div class="row">
     <h1 style="margin:0;color:var(--accent)">QUIPPY HOST CONTROL</h1>
     <span id="roomInfo" class="pill">Connecting...</span>
   </div>
   <div class="row">
+    <a id="openPresBtn" href="/presentation" target="_blank" class="btn-link mint" style="background:var(--mint);color:#120b2a;">Open Presentation Screen ↗</a>
+    <a href="/" class="btn-link quiet" style="color:var(--ink);border:2px solid var(--card-border);">Main Menu</a>
     <span class="pill mint" id="phasePill">LOBBY</span>
     <span class="pill accent" id="timerPill">0s</span>
   </div>
@@ -29,7 +32,7 @@
 <div id="authBox" class="card" hidden>
   <h3>Connect to Room</h3>
   <div class="row">
-    <input id="roomCodeIn" placeholder="Room Code">
+    <input id="roomCodeIn" placeholder="Room Code" style="text-transform:uppercase;">
     <input id="hostTokenIn" placeholder="Host Token">
     <button id="connectHostBtn" type="button">Connect</button>
   </div>
@@ -59,7 +62,7 @@
   </section>
 
   <section class="card">
-    <h3 style="margin-top:0">Players & Moderation</h3>
+    <h3 style="margin-top:0">Players &amp; Moderation</h3>
     <div id="playerList" style="display:flex;flex-direction:column;gap:6px"></div>
   </section>
 
@@ -95,6 +98,14 @@ async function loadDiag() {
 function connect(room, token) {
   $("authBox").hidden = true;
   $("dash").hidden = false;
+  try {
+    const existing = JSON.parse(sessionStorage.getItem("quippy_host_session") || "{}");
+    sessionStorage.setItem("quippy_host_session", JSON.stringify({
+      ...existing,
+      room_code: room,
+      host_token: token,
+    }));
+  } catch {}
   sock = new QuippySocket(room, token, {
     onState: (s) => render(s),
     onAck: (a) => { if (!a.ok && a.error) alert(a.error); },
@@ -109,10 +120,13 @@ function render(s) {
   $("phasePill").textContent = s.phase.toUpperCase();
   $("timerPill").textContent = s.paused ? `PAUSED (${s.secs}s)` : `${s.secs}s`;
 
+  if (s.presentationToken) {
+    $("openPresBtn").href = `/presentation?room=${encodeURIComponent(s.room)}&token=${encodeURIComponent(s.presentationToken)}`;
+  }
+
   if (s.modes && $("modeSelect").options.length === 0) {
     for (const m of s.modes) {
-      const opt = new Option(m.name, m.id);
-      $("modeSelect").add(opt);
+      $("modeSelect").add(new Option(m.name, m.id));
     }
   }
   $("modeSelect").value = s.mode;
@@ -164,8 +178,20 @@ $("anonToggle").onchange = (e) => sock.send("configure", { anonymous_results: e.
 $("fastToggle").onchange = (e) => sock.send("configure", { fast_paced: e.target.checked });
 
 const params = new URLSearchParams(location.search);
-if (params.get("room") && params.get("token")) {
-  connect(params.get("room"), params.get("token"));
+let initRoom = params.get("room");
+let initToken = params.get("token");
+if (!initRoom || !initToken) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem("quippy_host_session") || "{}");
+    if (saved.room_code && saved.host_token) {
+      initRoom = saved.room_code;
+      initToken = saved.host_token;
+    }
+  } catch {}
+}
+
+if (initRoom && initToken) {
+  connect(initRoom, initToken);
 } else {
   $("authBox").hidden = false;
   $("connectHostBtn").onclick = () => connect($("roomCodeIn").value.trim().toUpperCase(), $("hostTokenIn").value.trim());

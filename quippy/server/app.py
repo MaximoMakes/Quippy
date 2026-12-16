@@ -128,6 +128,11 @@ def create_app(
         return {"status": "ok", "version": "5.5.0"}
 
     @app.get("/", response_class=HTMLResponse)
+    async def main_menu_page() -> HTMLResponse:
+        html_path = web_dir / "menu" / "index.html"
+        return HTMLResponse(html_path.read_text(encoding="utf-8"))
+
+    @app.get("/presentation", response_class=HTMLResponse)
     async def presentation_page() -> HTMLResponse:
         html_path = web_dir / "presentation" / "index.html"
         return HTMLResponse(html_path.read_text(encoding="utf-8"))
