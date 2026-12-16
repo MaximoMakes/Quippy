@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quippy — Host Dashboard</title>
+<link rel="stylesheet" href="/shared/theme.css">
+<style>
+  body { padding:20px; max-width:1100px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:800px) { .grid { grid-template-columns:1fr; } }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .player-row { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-radius:10px; background:rgba(255,255,255,0.05); }
+  .log { max-height:160px; overflow-y:auto; font-family:monospace; font-size:0.85rem; color:var(--ink-muted); }
+</style>
+</head>
+<body>
+<header class="row" style="justify-content:space-between">
+  <div>
+    <h1 style="margin:0;color:var(--accent)">QUIPPY HOST CONTROL</h1>
+    <span id="roomInfo" class="pill">Connecting...</span>
+  </div>
+  <div class="row">
+    <span class="pill mint" id="phasePill">LOBBY</span>
+    <span class="pill accent" id="timerPill">0s</span>
+  </div>
+</header>
+
+<div id="authBox" class="card" hidden>
+  <h3>Connect to Room</h3>
+  <div class="row">
+    <input id="roomCodeIn" placeholder="Room Code">
+    <input id="hostTokenIn" placeholder="Host Token">
+    <button id="connectHostBtn" type="button">Connect</button>
+  </div>
+</div>
+
+<div id="dash" class="grid" hidden>
+  <section class="card">
+    <h3 style="margin-top:0">Game Controls</h3>
+    <div class="row" style="margin-bottom:12px">
+      <button id="startBtn" type="button">Start Game</button>
+      <button id="pauseBtn" class="quiet" type="button">Pause / Resume</button>
+      <button id="extendBtn" class="quiet" type="button">+15s</button>
+      <button id="skipBtn" class="quiet" type="button">Skip Phase</button>
+      <button id="nextRoundBtn" class="mint" type="button">Next Round</button>
+      <button id="endBtn" class="danger" type="button">End Game</button>
+      <button id="lobbyBtn" class="quiet" type="button">Return Lobby</button>
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <label>Mode: <select id="modeSelect"></select></label>
+      <label>Pack: <select id="packSelect"></select></label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="matureToggle"> Include 18+ Packs</label>
+      <label><input type="checkbox" id="anonToggle"> Anonymous Results</label>
+      <label><input type="checkbox" id="fastToggle"> Fast-Paced</label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h3 style="margin-top:0">Players & Moderation</h3>
+    <div id="playerList" style="display:flex;flex-direction:column;gap:6px"></div>
+  </section>
+
+  <section class="card">
+    <h3 style="margin-top:0">Network Diagnostics</h3>
+    <pre id="diagOut" class="log">Loading...</pre>
+  </section>
+
+  <section class="card">
+    <h3 style="margin-top:0">Admin Event Log</h3>
+    <div id="adminLog" class="log"></div>
+  </section>
+</div>
+
+<script type="module">
+import { QuippySocket } from "/shared/quippy-ws.js";
+
+const $ = (id) => document.getElementById(id);
+let sock = null;
+let cur = null;
+
+function esc(s) {
+  const d = document.createElement("div");
+  d.textContent = s == null ? "" : String(s);
+  return d.innerHTML;
+}
+
+async function loadDiag() {
+  const res = await fetch("/api/diagnostics");
+  $("diagOut").textContent = JSON.stringify(await res.json(), null, 2);
+}
+
+function connect(room, token) {
+  $("authBox").hidden = true;
+  $("dash").hidden = false;
+  sock = new QuippySocket(room, token, {
+    onState: (s) => render(s),
+    onAck: (a) => { if (!a.ok && a.error) alert(a.error); },
+  });
+  sock.connect();
+  loadDiag();
+}
+
+function render(s) {
+  cur = s;
+  $("roomInfo").textContent = `Room ${s.room} • ${s.mode}`;
+  $("phasePill").textContent = s.phase.toUpperCase();
+  $("timerPill").textContent = s.paused ? `PAUSED (${s.secs}s)` : `${s.secs}s`;
+
+  if (s.modes && $("modeSelect").options.length === 0) {
+    for (const m of s.modes) {
+      const opt = new Option(m.name, m.id);
+      $("modeSelect").add(opt);
+    }
+  }
+  $("modeSelect").value = s.mode;
+
+  if (s.packs) {
+    $("packSelect").innerHTML = "";
+    for (const p of s.packs) {
+      $("packSelect").add(new Option(`${p.name} (${p.active})`, p.id));
+    }
+    $("packSelect").value = s.activePack;
+  }
+
+  $("matureToggle").checked = !!s.includeMature;
+  $("anonToggle").checked = !!s.settings?.anonymous_results;
+  $("fastToggle").checked = !!s.settings?.fast_paced;
+
+  const list = $("playerList");
+  list.innerHTML = "";
+  for (const p of s.playerStatuses || []) {
+    const row = document.createElement("div");
+    row.className = "player-row";
+    row.innerHTML = `<span><strong>${esc(p.name)}</strong> (${esc(p.status)}) • ${p.score} pts</span>`;
+    const acts = document.createElement("div");
+    acts.className = "row";
+    const kick = document.createElement("button");
+    kick.className = "danger";
+    kick.textContent = "Kick";
+    kick.style.padding = "4px 10px";
+    kick.onclick = () => { if (confirm(`Kick ${p.name}?`)) sock.send("kick_player", { player_id: p.id }); };
+    acts.appendChild(kick);
+    row.appendChild(acts);
+    list.appendChild(row);
+  }
+
+  $("adminLog").innerHTML = (s.adminLog || []).map((l) => `<div>${esc(JSON.stringify(l))}</div>`).join("");
+}
+
+$("startBtn").onclick = () => sock.send("start", {});
+$("pauseBtn").onclick = () => sock.send(cur?.paused ? "resume" : "pause", {});
+$("extendBtn").onclick = () => sock.send("extend_time", { ms: 15000 });
+$("skipBtn").onclick = () => sock.send("skip_phase", {});
+$("nextRoundBtn").onclick = () => sock.send("next_round", {});
+$("endBtn").onclick = () => { if (confirm("End the current game?")) sock.send("end_game", {}); };
+$("lobbyBtn").onclick = () => sock.send("return_lobby", {});
+$("modeSelect").onchange = (e) => sock.send("switch_mode", { mode: e.target.value });
+$("packSelect").onchange = (e) => sock.send("select_pack", { pack: e.target.value });
+$("matureToggle").onchange = (e) => sock.send("select_pack", { pack: $("packSelect").value, include_mature: e.target.checked });
+$("anonToggle").onchange = (e) => sock.send("configure", { anonymous_results: e.target.checked });
+$("fastToggle").onchange = (e) => sock.send("configure", { fast_paced: e.target.checked });
+
+const params = new URLSearchParams(location.search);
+if (params.get("room") && params.get("token")) {
+  connect(params.get("room"), params.get("token"));
+} else {
+  $("authBox").hidden = false;
+  $("connectHostBtn").onclick = () => connect($("roomCodeIn").value.trim().toUpperCase(), $("hostTokenIn").value.trim());
+}
+</script>
+</body>
+</html>

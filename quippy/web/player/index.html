@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quippy — Play</title>
+<link rel="stylesheet" href="/shared/theme.css">
+<style>
+  body {
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    text-align:center;
+  }
+  .screen { width:100%; max-width:440px; display:flex; flex-direction:column; gap:14px; }
+  [hidden] { display:none !important; }
+  .top-bar { position:fixed; top:0; left:0; right:0; }
+  .status-line { display:flex; justify-content:space-between; align-items:center; font-size:0.85rem; color:var(--ink-muted); }
+  .choice-btn { width:100%; min-height:72px; background:var(--card); color:var(--ink); border:2px solid var(--card-border); text-align:center; font-size:1.1rem; }
+  .choice-btn.picked { background:var(--accent); color:var(--accent-ink); border-color:var(--mint); }
+  canvas#doodlePad { background:#ffffff; border-radius:14px; border:3px solid var(--mint); touch-action:none; width:100%; height:240px; }
+  .draft-badge { font-size:0.8rem; color:var(--mint); min-height:1.2em; }
+  .error-box { color:var(--warn); font-weight:700; min-height:1.3em; }
+</style>
+</head>
+<body>
+<div class="top-bar"><div class="timer-bar-wrap"><div class="timer-bar-fill" id="bar"></div></div></div>
+
+<main id="screen-join" class="screen">
+  <h1 style="margin:0;color:var(--accent)">QUIPPY.</h1>
+  <p style="margin:0;color:var(--ink-muted)">Enter the room code and your name.</p>
+  <input id="roomInput" maxlength="6" placeholder="Room code (e.g. ABCD)" autocomplete="off" style="text-transform:uppercase;text-align:center;">
+  <input id="nameInput" maxlength="16" placeholder="Your name" autocomplete="off" style="text-align:center;">
+  <button id="joinBtn" type="button">Join Game</button>
+  <button id="specBtn" class="quiet" type="button">Join as Audience / Spectator</button>
+</main>
+
+<main id="screen-waiting" class="screen" hidden>
+  <div class="status-line">
+    <span class="pill" id="whoPill"></span>
+    <span id="connPill">Connected</span>
+  </div>
+  <h2 style="margin:0">You're in!</h2>
+  <p id="waitDesc" style="margin:0;color:var(--ink-muted)">Waiting for the host to start.</p>
+  <div id="hostLobbyControls" class="card" hidden>
+    <div style="display:flex;gap:8px;justify-content:center;align-items:center;margin-bottom:10px">
+      <button id="roundsDown" class="quiet" type="button">−</button>
+      <span id="roundsVal" style="font-weight:900;min-width:6ch">2 Rounds</span>
+      <button id="roundsUp" class="quiet" type="button">+</button>
+    </div>
+    <button id="startBtn" type="button" style="width:100%">Start Game</button>
+  </div>
+</main>
+
+<main id="screen-answer" class="screen" hidden>
+  <div class="status-line"><span class="pill accent" id="ansTag">ANSWER</span><span id="ansTimer"></span></div>
+  <h2 id="promptText" style="margin:0"></h2>
+  <textarea id="answerInput" rows="3" maxlength="120" placeholder="Make it funny..."></textarea>
+  <div class="status-line">
+    <span id="charCount">0 / 120</span>
+    <span class="draft-badge" id="draftStatus">Draft saved locally</span>
+  </div>
+  <div id="doodleWrap" hidden>
+    <canvas id="doodlePad" width="360" height="240"></canvas>
+    <button id="clearDoodleBtn" class="quiet" type="button" style="margin-top:8px">Clear Canvas</button>
+  </div>
+  <button id="sendAnswerBtn" type="button">Send Answer</button>
+</main>
+
+<main id="screen-vote" class="screen" hidden>
+  <div class="status-line"><span class="pill mint">VOTE</span><span id="voteTimer"></span></div>
+  <h2 id="votePrompt" style="margin:0"></h2>
+  <button id="voteA" class="choice-btn" type="button"></button>
+  <button id="voteB" class="choice-btn" type="button"></button>
+  <button id="voteAbstain" class="quiet" type="button">Abstain</button>
+</main>
+
+<main id="screen-finalVote" class="screen" hidden>
+  <div class="status-line"><span class="pill accent">FINAL VOTE</span><span id="finalTimer"></span></div>
+  <h2 id="finalPrompt" style="margin:0"></h2>
+  <div id="finalOptions" style="display:flex;flex-direction:column;gap:8px"></div>
+  <button id="finalSubmitBtn" type="button" disabled>Cast Vote</button>
+  <button id="finalAbstainBtn" class="quiet" type="button">Abstain</button>
+</main>
+
+<main id="screen-modeVote" class="screen" hidden>
+  <div class="status-line"><span class="pill mint">PICK FAVORITE</span><span id="modeVoteTimer"></span></div>
+  <h2 id="modeVotePrompt" style="margin:0"></h2>
+  <div id="modeVoteOptions" style="display:flex;flex-direction:column;gap:8px"></div>
+</main>
+
+<main id="screen-hostStep" class="screen" hidden>
+  <h2 id="hostStepTitle">Round Complete</h2>
+  <button id="hostNextBtn" type="button">Continue</button>
+  <button id="hostLobbyBtn" class="quiet" type="button">Back to Lobby</button>
+</main>
+
+<main id="screen-hold" class="screen" hidden>
+  <div class="pill" id="holdScorePill">0 pts</div>
+  <h2>Hang tight!</h2>
+  <p id="holdNote" style="color:var(--ink-muted)"></p>
+</main>
+
+<div class="error-box" id="errBox" role="alert"></div>
+
+<script type="module">
+import { QuippySocket } from "/shared/quippy-ws.js";
+
+const $ = (id) => document.getElementById(id);
+let sock = null;
+let curState = null;
+let selectedFinal = [];
+let maxFinalPicks = 1;
+
+function show(name) {
+  for (const el of document.querySelectorAll("main.screen")) {
+    el.hidden = el.id !== "screen-" + name;
+  }
+}
+
+function haptic(ms = 20) {
+  if (navigator.vibrate) try { navigator.vibrate(ms); } catch {}
+}
+
+function draftKey(s) {
+  return `quippy_draft_${s.room}_${s.roundNum}_${(s.prompt || "").slice(0, 32)}`;
+}
+
+// Doodle touch canvas
+const canvas = $("doodlePad");
+const ctx = canvas.getContext("2d");
+ctx.lineWidth = 4;
+ctx.lineCap = "round";
+ctx.strokeStyle = "#1d1240";
+let drawing = false;
+canvas.addEventListener("pointerdown", (e) => { drawing = true; ctx.beginPath(); ctx.moveTo(e.offsetX, e.offsetY); });
+canvas.addEventListener("pointermove", (e) => { if (drawing) { ctx.lineTo(e.offsetX, e.offsetY); ctx.stroke(); } });
+window.addEventListener("pointerup", () => { drawing = false; });
+$("clearDoodleBtn").onclick = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+const params = new URLSearchParams(location.search);
+if (params.get("room")) $("roomInput").value = params.get("room").toUpperCase();
+
+async function join(asSpectator) {
+  $("errBox").textContent = "";
+  const room = $("roomInput").value.trim().toUpperCase();
+  const name = $("nameInput").value.trim();
+  if (!room || !name) { $("errBox").textContent = "Enter both room code and name."; return; }
+  const res = await fetch(`/api/rooms/${encodeURIComponent(room)}/join`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, spectator: asSpectator }),
+  });
+  const data = await res.json();
+  if (!res.ok) { $("errBox").textContent = data.detail || "Could not join."; return; }
+  sessionStorage.setItem("quippy_session", JSON.stringify(data));
+  connectSocket(data.room_code, data.token);
+}
+
+function connectSocket(roomCode, token) {
+  sock = new QuippySocket(roomCode, token, {
+    onStatus: (st) => { $("connPill").textContent = st; },
+    onState: (s) => renderState(s),
+    onAck: (ack) => {
+      if (!ack.ok && ack.error) {
+        $("errBox").textContent = ack.error;
+        $("draftStatus").textContent = "Rejected — check message";
+      } else if (ack.ok) {
+        $("errBox").textContent = "";
+      }
+    },
+  });
+  sock.connect();
+}
+
+function renderState(s) {
+  curState = s;
+  const pct = s.totalSecs > 0 ? Math.max(0, Math.min(100, (s.secs / s.totalSecs) * 100)) : 0;
+  $("bar").style.width = s.secs > 0 ? `${pct}%` : "0%";
+  $("bar").classList.toggle("warn", s.secs > 0 && s.secs <= 5);
+
+  if (s.screen === "waiting") {
+    show("waiting");
+    $("whoPill").textContent = s.name;
+    $("hostLobbyControls").hidden = !s.host;
+    $("roundsVal").textContent = `${s.rounds || 2} Rounds`;
+    return;
+  }
+  if (s.screen === "answer") {
+    show("answer");
+    $("ansTag").textContent = s.finalRound ? "LAST LASH" : `ROUND ${s.roundNum}`;
+    $("ansTimer").textContent = `${s.secs}s`;
+    $("promptText").textContent = s.prompt || "";
+    const isDoodle = s.mode === "doodle_duel";
+    $("doodleWrap").hidden = !isDoodle;
+    $("answerInput").hidden = isDoodle;
+    const maxLen = s.maxAnswerLength || 120;
+    $("answerInput").maxLength = maxLen;
+    const saved = localStorage.getItem(draftKey(s));
+    if (saved && !$("answerInput").value) $("answerInput").value = saved;
+    $("charCount").textContent = `${$("answerInput").value.length} / ${maxLen}`;
+    return;
+  }
+  if (s.screen === "vote") {
+    show("vote");
+    $("voteTimer").textContent = `${s.secs}s`;
+    $("votePrompt").textContent = s.prompt || "";
+    $("voteA").textContent = s.a || "";
+    $("voteB").textContent = s.b || "";
+    return;
+  }
+  if (s.screen === "finalVote") {
+    show("finalVote");
+    $("finalTimer").textContent = `${s.secs}s`;
+    $("finalPrompt").textContent = s.prompt || "";
+    maxFinalPicks = s.maxPicks || 1;
+    selectedFinal = [];
+    $("finalSubmitBtn").disabled = true;
+    const box = $("finalOptions");
+    box.innerHTML = "";
+    for (const opt of s.options || []) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "choice-btn";
+      btn.textContent = opt.text;
+      btn.onclick = () => {
+        const i = selectedFinal.indexOf(opt.idx);
+        if (i >= 0) selectedFinal.splice(i, 1);
+        else {
+          if (selectedFinal.length >= maxFinalPicks) selectedFinal.shift();
+          selectedFinal.push(opt.idx);
+        }
+        [...box.children].forEach((c, idx) => c.classList.toggle("picked", selectedFinal.includes((s.options || [])[idx].idx)));
+        $("finalSubmitBtn").disabled = selectedFinal.length === 0;
+      };
+      box.appendChild(btn);
+    }
+    return;
+  }
+  if (s.screen === "modeVote") {
+    show("modeVote");
+    $("modeVoteTimer").textContent = `${s.secs}s`;
+    $("modeVotePrompt").textContent = s.prompt || "";
+    const box = $("modeVoteOptions");
+    box.innerHTML = "";
+    for (const opt of s.options || []) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "choice-btn";
+      btn.textContent = opt.text;
+      btn.onclick = () => { haptic(); sock.send("vote", { target: opt.id }); };
+      box.appendChild(btn);
+    }
+    return;
+  }
+  if (s.screen === "roundEnd" || s.screen === "podium" || s.screen === "bestQuip") {
+    show("hostStep");
+    $("hostStepTitle").textContent = s.screen === "podium" ? "Game Over!" : "Round Complete";
+    $("hostNextBtn").hidden = s.screen === "podium";
+    return;
+  }
+  show("hold");
+  $("holdScorePill").textContent = `${s.score ?? 0} pts`;
+  $("holdNote").textContent = s.note || "Watch the big screen!";
+}
+
+$("joinBtn").onclick = () => join(false);
+$("specBtn").onclick = () => join(true);
+$("roundsDown").onclick = () => sock && sock.send("configure", { total_rounds: Math.max(1, (curState?.rounds || 2) - 1) });
+$("roundsUp").onclick = () => sock && sock.send("configure", { total_rounds: Math.min(10, (curState?.rounds || 2) + 1) });
+$("startBtn").onclick = () => { haptic(); sock && sock.send("start", {}); };
+
+$("answerInput").oninput = () => {
+  if (!curState) return;
+  const maxLen = curState.maxAnswerLength || 120;
+  $("charCount").textContent = `${$("answerInput").value.length} / ${maxLen}`;
+  localStorage.setItem(draftKey(curState), $("answerInput").value);
+  $("draftStatus").textContent = "Draft saved locally";
+};
+
+$("sendAnswerBtn").onclick = () => {
+  if (!sock || !curState) return;
+  haptic();
+  $("draftStatus").textContent = "Pending...";
+  if (curState.mode === "doodle_duel") {
+    sock.send("answer", { drawing: canvas.toDataURL("image/png") });
+  } else {
+    const text = $("answerInput").value;
+    sock.send("answer", { text, prompt: curState.prompt || "" });
+    localStorage.removeItem(draftKey(curState));
+    $("answerInput").value = "";
+  }
+};
+
+$("voteA").onclick = () => { haptic(); sock && sock.send("vote", { pick: "A", n: curState?.n ?? -1 }); };
+$("voteB").onclick = () => { haptic(); sock && sock.send("vote", { pick: "B", n: curState?.n ?? -1 }); };
+$("voteAbstain").onclick = () => { haptic(); sock && sock.send("vote", { pick: "ABSTAIN", n: curState?.n ?? -1 }); };
+$("finalSubmitBtn").onclick = () => { haptic(); sock && sock.send("final_vote", { picks: selectedFinal, n: curState?.n ?? -1 }); };
+$("finalAbstainBtn").onclick = () => { haptic(); sock && sock.send("final_vote", { abstain: true, n: curState?.n ?? -1 }); };
+$("hostNextBtn").onclick = () => sock && sock.send("next_round", {});
+$("hostLobbyBtn").onclick = () => sock && sock.send("return_lobby", {});
+
+// Auto-restore session after refresh
+const savedSession = sessionStorage.getItem("quippy_session");
+if (savedSession) {
+  try {
+    const sess = JSON.parse(savedSession);
+    if (sess.room_code && sess.token && (!params.get("room") || params.get("room").toUpperCase() === sess.room_code)) {
+      connectSocket(sess.room_code, sess.token);
+    }
+  } catch {}
+}
+</script>
+</body>
+</html>

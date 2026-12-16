@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "triv_001",
+      "question": "In 1998, what unusual item was briefly accepted as legal tender in a small Alaskan town?",
+      "correct_answer": "Ostrich eggs",
+      "category": "weird_history",
+      "verified": true
+    },
+    {
+      "id": "triv_002",
+      "question": "What is the official national animal of Scotland?",
+      "correct_answer": "Unicorn",
+      "category": "geography",
+      "verified": true
+    },
+    {
+      "id": "triv_003",
+      "question": "Which fruit was once rented out as a status symbol at 18th-century European dinner parties?",
+      "correct_answer": "Pineapple",
+      "category": "history",
+      "verified": true
+    },
+    {
+      "id": "triv_004",
+      "question": "What color is a hippo's sweat (actually a natural sunscreen)?",
+      "correct_answer": "Reddish-pink",
+      "category": "nature",
+      "verified": true
+    },
+    {
+      "id": "triv_005",
+      "question": "In Switzerland, it is illegal to own just one of which pet?",
+      "correct_answer": "Guinea pig",
+      "category": "laws",
+      "verified": true
+    },
+    {
+      "id": "triv_006",
+      "question": "What was the original purpose of bubble wrap when invented in 1957?",
+      "correct_answer": "Textured wallpaper",
+      "category": "inventions",
+      "verified": true
+    },
+    {
+      "id": "triv_007",
+      "question": "Which planet in our solar system rotates clockwise (retrograde) relative to most others?",
+      "correct_answer": "Venus",
+      "category": "science",
+      "verified": true
+    },
+    {
+      "id": "triv_008",
+      "question": "What is a group of flamingos called?",
+      "correct_answer": "A flamboyance",
+      "category": "nature",
+      "verified": true
+    },
+    {
+      "id": "triv_009",
+      "question": "Which university is older than the Aztec Empire?",
+      "correct_answer": "University of Oxford",
+      "category": "history",
+      "verified": true
+    },
+    {
+      "id": "triv_010",
+      "question": "What common condiment was sold as medicine in the 1830s?",
+      "correct_answer": "Ketchup",
+      "category": "food",
+      "verified": true
+    },
+    {
+      "id": "triv_011",
+      "question": "How many hearts does an octopus have?",
+      "correct_answer": "Three",
+      "category": "nature",
+      "verified": true
+    },
+    {
+      "id": "triv_012",
+      "question": "What did the 'D' in D-Day stand for?",
+      "correct_answer": "Day",
+      "category": "history",
+      "verified": true
+    }
+  ]
+}

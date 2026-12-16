@@ -1,0 +1,19 @@
+{
+  "name": "classic_4p_2r_reference",
+  "description": "Deterministic 4-player + 1-audience Classic Quippy reference game (2 rounds, Last Lash, landslide, tie, audience bonus, Best Quip)",
+  "seed": 42,
+  "players": ["Alice", "Bob", "Carol", "Dave"],
+  "audience": ["Eve"],
+  "settings": {
+    "total_rounds": 2,
+    "timer_mode": 1
+  },
+  "expected_invariants": {
+    "round_1_points_per_vote": 100,
+    "round_1_landslide_bonus": 200,
+    "audience_bonus": 100,
+    "final_round_points_per_vote": 200,
+    "best_quip_present": true,
+    "total_rounds_played": 2
+  }
+}

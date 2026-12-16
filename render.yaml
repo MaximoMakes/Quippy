@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: quippy
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 -m quippy.cli --headless
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: QUIPPY_DB_PATH
+        value: /data/quippy.db
+    disk:
+      name: quippy-data
+      mountPath: /data
+      sizeGB: 1
