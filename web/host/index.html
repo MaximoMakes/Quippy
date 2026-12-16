@@ -66,7 +66,6 @@
     <div id="playerList" style="display:flex;flex-direction:column;gap:6px"></div>
   </section>
 
-
   <section class="card" style="grid-column:1 / -1;">
     <div class="row" style="justify-content:space-between;margin-bottom:10px;">
       <h3 style="margin:0">Custom Voice Studio (My Voice Narrator)</h3>
@@ -79,7 +78,8 @@
           <option value="corporate">The Corporate Executive</option>
           <option value="unhinged">The Unhinged Announcer</option>
         </select>
-        <span id="ttsStatusPill" class="pill">Local TTS: Off</span>
+        <button id="testHostVoiceBtn" class="mint" type="button" style="padding:6px 12px;font-size:0.85rem;">Test Voice</button>
+        <span id="ttsStatusPill" class="pill">Checking Voice...</span>
       </div>
     </div>
     <p style="margin:0 0 12px;color:var(--ink-muted);font-size:0.9rem;">
@@ -102,88 +102,6 @@
 <script type="module">
 import { QuippySocket } from "/shared/quippy-ws.js";
 import { QuippyAudio } from "/shared/audio.js";
-
-
-      };
-
-      const upBtn = document.createElement("button");
-      upBtn.type = "button";
-      upBtn.className = "quiet";
-      upBtn.style.padding = "5px 10px";
-      upBtn.style.fontSize = "0.85rem";
-      upBtn.textContent = "Upload";
-      upBtn.onclick = () => fileIn.click();
-
-      btns.append(recBtn, upBtn, fileIn);
-
-      if (info.exists) {
-        const playBtn = document.createElement("button");
-        playBtn.type = "button";
-        playBtn.className = "mint";
-        playBtn.style.padding = "5px 10px";
-        playBtn.style.fontSize = "0.85rem";
-        playBtn.textContent = "Play";
-        playBtn.onclick = () => {
-          hostAudio.enable();
-          new Audio(`/api/voice/cues/${cue}?t=${Date.now()}`).play().catch(() => {});
-        };
-
-        const delBtn = document.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "danger";
-        delBtn.style.padding = "5px 10px";
-        delBtn.style.fontSize = "0.85rem";
-        delBtn.textContent = "Delete";
-        delBtn.onclick = async () => {
-          await fetch(`/api/voice/cues/${cue}`, { method: "DELETE" });
-          await refreshVoiceCues();
-        };
-        btns.append(playBtn, delBtn);
-      }
-
-      row.append(top, btns);
-      box.appendChild(row);
-    }
-  } catch {}
-}
-
-async function toggleRecord(cue) {
-  if (activeRecorder) {
-    activeRecorder.stop();
-    activeRecorder = null;
-    activeCue = null;
-    return;
-  }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    alert("Microphone recording is not supported in this browser/context (requires HTTPS or localhost). Use Upload instead.");
-    return;
-  }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const chunks = [];
-    const mr = new MediaRecorder(stream);
-    activeRecorder = mr;
-    activeCue = cue;
-    mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-    mr.onstop = async () => {
-      stream.getTracks().forEach((t) => t.stop());
-      const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
-      await fetch(`/api/voice/cues/${cue}`, {
-        method: "POST",
-        headers: { "Content-Type": (blob.type || "audio/webm").split(";")[0] },
-        body: blob,
-      });
-      await refreshVoiceCues();
-    };
-    mr.start();
-    await refreshVoiceCues();
-  } catch (err) {
-    alert("Microphone access denied: " + (err.message || err));
-  }
-}
-
-refreshVoiceCues();
-
 
 const $ = (id) => document.getElementById(id);
 let sock = null;
@@ -305,6 +223,9 @@ if (initRoom && initToken) {
 const hostAudio = new QuippyAudio();
 $("hostNarratorSelect").value = hostAudio.personality;
 $("hostNarratorSelect").onchange = (e) => hostAudio.setPersonality(e.target.value);
+$("testHostVoiceBtn").onclick = async () => {
+  await hostAudio.testVoice();
+};
 
 const CUE_LABELS = {
   lobby: "Lobby Welcome",
@@ -320,12 +241,54 @@ const CUE_LABELS = {
 let activeRecorder = null;
 let activeCue = null;
 
+async function toggleRecord(cue) {
+  if (activeRecorder && activeCue === cue) {
+    activeRecorder.stop();
+    activeRecorder = null;
+    activeCue = null;
+    return;
+  }
+  if (activeRecorder) {
+    activeRecorder.stop();
+    activeRecorder = null;
+    activeCue = null;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks = [];
+    const mr = new MediaRecorder(stream);
+    activeRecorder = mr;
+    activeCue = cue;
+    mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+    mr.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
+      await fetch(`/api/voice/cues/${cue}`, {
+        method: "POST",
+        headers: { "Content-Type": (blob.type || "audio/webm").split(";")[0] },
+        body: blob,
+      });
+      await refreshVoiceCues();
+    };
+    mr.start();
+    await refreshVoiceCues();
+  } catch (err) {
+    alert("Microphone access denied: " + (err.message || err));
+  }
+}
+
 async function refreshVoiceCues() {
   try {
     const res = await fetch("/api/voice/cues");
     if (!res.ok) return;
     const data = await res.json();
-    $("ttsStatusPill").textContent = data.tts_configured ? "Local TTS: Connected" : "Local TTS: Browser Fallback";
+    if (data.pocket_tts_ready) {
+      $("ttsStatusPill").textContent = "Pocket TTS: Active (CPU)";
+    } else if (data.tts_configured) {
+      $("ttsStatusPill").textContent = "Local TTS: Connected";
+    } else {
+      $("ttsStatusPill").textContent = "Voice: Bundled Clips + Browser Speech";
+    }
     const box = $("voiceCueList");
     box.innerHTML = "";
     for (const [cue, info] of Object.entries(data.cues || {})) {
@@ -338,7 +301,7 @@ async function refreshVoiceCues() {
       const top = document.createElement("div");
       top.className = "row";
       top.style.justifyContent = "space-between";
-      top.innerHTML = `<strong>${esc(CUE_LABELS[cue] || cue)}</strong><span class="pill ${info.exists ? "mint" : ""}">${info.exists ? "Recorded" : "Not recorded"}</span>`;
+      top.innerHTML = `<strong>${esc(CUE_LABELS[cue] || cue)}</strong><span class="pill ${info.exists ? "mint" : ""}">${info.exists ? (info.source === "bundled" ? "Bundled" : "Recorded") : "Not recorded"}</span>`;
 
       const btns = document.createElement("div");
       btns.className = "row";
@@ -358,11 +321,58 @@ async function refreshVoiceCues() {
       fileIn.hidden = true;
       fileIn.onchange = async () => {
         if (!fileIn.files || !fileIn.files[0]) return;
-        const fd = new FormData();
-        fd.append("file", fileIn.files[0]);
-        const up = await fetch(`/api/voice/cues/${cue}`, { method: "POST", body: fd });
+        const f = fileIn.files[0];
+        const up = await fetch(`/api/voice/cues/${cue}`, {
+          method: "POST",
+          headers: { "Content-Type": (f.type || "audio/mpeg").split(";")[0] },
+          body: f,
+        });
         if (!up.ok) { const e = await up.json().catch(() => ({})); alert(e.detail || "Upload failed"); }
         await refreshVoiceCues();
+      };
+
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "quiet";
+      upBtn.style.padding = "5px 10px";
+      upBtn.style.fontSize = "0.85rem";
+      upBtn.textContent = "Upload";
+      upBtn.onclick = () => fileIn.click();
+
+      btns.append(recBtn, upBtn, fileIn);
+
+      if (info.exists) {
+        const playBtn = document.createElement("button");
+        playBtn.type = "button";
+        playBtn.className = "mint";
+        playBtn.style.padding = "5px 10px";
+        playBtn.style.fontSize = "0.85rem";
+        playBtn.textContent = "Play";
+        playBtn.onclick = () => {
+          hostAudio.enable();
+          new Audio(`/api/voice/cues/${cue}?t=${Date.now()}`).play().catch(() => {});
+        };
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "danger";
+        delBtn.style.padding = "5px 10px";
+        delBtn.style.fontSize = "0.85rem";
+        delBtn.textContent = "Delete";
+        delBtn.onclick = async () => {
+          await fetch(`/api/voice/cues/${cue}`, { method: "DELETE" });
+          await refreshVoiceCues();
+        };
+        btns.append(playBtn, delBtn);
+      }
+
+      row.append(top, btns);
+      box.appendChild(row);
+    }
+  } catch {}
+}
+
+refreshVoiceCues();
 </script>
 </body>
 </html>
