@@ -27,6 +27,14 @@ def round_scope(room) -> tuple:
     return (str(room.code), id(game), game.round_num, id(game.matchups), id(game.final_entries))
 
 
+def cue_scope(room, voice: str) -> tuple:
+    return (str(room.code), id(room.game), "cue", voice)
+
+
+def reusable_scope(scope: tuple) -> bool:
+    return len(scope) >= 2 and scope[-2] == "cue"
+
+
 def future_lines(game) -> list[str]:
     """Only accepted answers, in the exact order and wording used by the TV."""
     phase = game.phase.value
@@ -115,9 +123,10 @@ class VoiceCache:
     async def get(self, scope: tuple, text: str) -> tuple[Audio | None, str]:
         key = (scope, speech_text(text))
         self._prune()
-        item = self._remove(key)
+        item = self.cache.get(key) if reusable_scope(scope) else self._remove(key)
         if item:
-            self.consumed.add(key)
+            if not reusable_scope(scope):
+                self.consumed.add(key)
             return item[1], "hit"
         if key == self.active:
             if self.active_waiter is None:
@@ -154,16 +163,17 @@ class VoiceCache:
                 audio = None
             waiter = self.active_waiter
             self.active, self.active_waiter = None, None
+            reusable = reusable_scope(key[0])
             if waiter is not None:
-                if key in self.desired:
+                if key in self.desired and not reusable:
                     self.consumed.add(key)
                 if not waiter.done():
                     waiter.set_result(audio)
-            elif key in self.desired:
+            if key in self.desired and (waiter is None or reusable):
                 if audio and len(audio[0]) <= self.max_bytes:
                     while self.cache and self.bytes + len(audio[0]) > self.max_bytes:
                         self._remove(next(iter(self.cache)))
-                    self.cache[key] = (time.monotonic()+self.ttl, audio)
+                    self.cache[key] = (time.monotonic()+(1800 if reusable else self.ttl), audio)
                     self.bytes += len(audio[0])
                 else:
                     self.failed[key] = time.monotonic()+30

@@ -238,10 +238,7 @@ $("readAnswersBtn").onclick = () => {
   const next = !audio.readAnswersEnabled;
   audio.setReadAnswersEnabled(next);
   $("readAnswersBtn").textContent = next ? "Narrate Answers: On" : "Narrate Answers: Off";
-  if (next && lastState) {
-    lastNarratedKey = "";
-    maybeNarrateAnswers(lastState);
-  }
+  // Changes apply to subsequent narration; do not restart an in-flight phase.
 };
 $("narratorSelect").value = audio.personality;
 $("narratorSelect").onchange = (e) => audio.setPersonality(e.target.value);
@@ -323,6 +320,7 @@ async function boot() {
 
   const ws = new QuippySocket(roomCode, presToken, {
     onState: (s) => render(s, joinUrl),
+    onStatus: status => { if (status === "connected") audio._syncVoiceSession(); },
   });
   ws.connect();
 }
@@ -333,74 +331,55 @@ function isReadableAnswer(txt) {
 }
 
 function maybeNarrateAnswers(s) {
-  if (!audio.enabled || audio.muted || !audio.readAnswersEnabled) return;
-  if (s.phase === "lobby" || s.phase === "answering" || s.phase === "final_answering") {
-    lastNarratedKey = "";
-    return;
-  }
-  if (s.phase === "voting" && s.matchup) {
-    const m = s.matchup;
-    const key = `voting:${s.roundNum}:${m.index}`;
-    if (key === lastNarratedKey) return;
-    lastNarratedKey = key;
-    const lines = [m.prompt];
-    if (isReadableAnswer(m.a)) lines.push(`Option A: ${m.a}`);
-    if (isReadableAnswer(m.b)) lines.push(`Option B: ${m.b}`);
-    audio.speakSequence(lines, { waitForCue: true });
-    return;
-  }
-  if (s.phase === "final_voting" && s.finalEntries) {
-    const entries = s.finalEntries || [];
-    const key = `final_voting:${s.roundNum}:${entries.length}`;
-    if (key === lastNarratedKey) return;
-    lastNarratedKey = key;
-    const lines = [s.finalPrompt];
-    entries.forEach((e, idx) => {
-      if (isReadableAnswer(e.text)) lines.push(`Option ${idx + 1}: ${e.text}`);
-    });
-    audio.speakSequence(lines, { waitForCue: true });
-    return;
-  }
-  if (s.phase === "reveal" && s.matchup) {
-    const m = s.matchup;
-    const key = `reveal:${s.roundNum}:${m.index}`;
-    if (key === lastNarratedKey) return;
-    lastNarratedKey = key;
-    if (!m.landslide) {
-      const msg = m.votesA > m.votesB
-        ? `${m.authorA} wins the matchup!`
-        : (m.votesB > m.votesA ? `${m.authorB} wins the matchup!` : "It's a tie!");
-      audio.speakSequence([msg], { waitForCue: true });
+  if (!audio.enabled || audio.muted) return;
+  const key = String(s.phaseSerial ?? [s.phase,s.roundNum,s.matchup?.index].join(":"));
+  if (key === lastNarratedKey) return;
+  lastNarratedKey = key;
+  const lines = [];
+  if (audio.readAnswersEnabled) {
+    if (s.phase === "voting" && s.matchup) {
+      const m = s.matchup;
+      lines.push(m.prompt);
+      if (isReadableAnswer(m.a) && !m.a.startsWith("[removed")) lines.push(`Option A: ${m.a}`);
+      if (isReadableAnswer(m.b) && !m.b.startsWith("[removed")) lines.push(`Option B: ${m.b}`);
+    } else if (s.phase === "final_voting" && s.finalEntries) {
+      lines.push(s.finalPrompt);
+      s.finalEntries.forEach((e,idx) => {
+        if (isReadableAnswer(e.text) && !e.text.startsWith("[removed")) lines.push(`Option ${idx+1}: ${e.text}`);
+      });
+    } else if (s.phase === "reveal" && s.matchup && !s.matchup.landslide) {
+      const m = s.matchup;
+      lines.push(m.votesA > m.votesB ? `${m.authorA} wins the matchup!` :
+        m.votesB > m.votesA ? `${m.authorB} wins the matchup!` : "It's a tie!");
+    } else if (s.phase === "best_quip" && s.bestQuip) {
+      const bq = s.bestQuip;
+      lines.push("Best quip of the game!", bq.prompt);
+      if (isReadableAnswer(bq.answer)) lines.push(`${bq.author} answered: ${bq.answer}`);
     }
-    return;
   }
-  if (s.phase === "best_quip" && s.bestQuip) {
-    const bq = s.bestQuip;
-    const key = `best_quip:${s.roundNum}:${bq.author}:${bq.answer}`;
-    if (key === lastNarratedKey) return;
-    lastNarratedKey = key;
-    const lines = ["Best quip of the game!", bq.prompt];
-    if (isReadableAnswer(bq.answer)) lines.push(`${bq.author} answered: ${bq.answer}`);
-    audio.speakSequence(lines, { waitForCue: false });
-  }
+  // Completion is sent only after the cue AND all requested answer audio ends.
+  audio.narratePhase(s.phase, lines, s.matchup?.landslide)
+    .catch(err => console.warn("Narration interrupted", err))
+    .finally(() => audio.completePhase(s.phaseSerial));
 }
 
 function render(s, joinUrl) {
   lastState = s;
-  audio.onPhaseChange(s.phase, { landslide: s.matchup?.landslide });
+  audio.onPhaseChange(s.phase, { landslide: s.matchup?.landslide, managed: true });
   maybeNarrateAnswers(s);
   const timedPhase = s.phase === "answering" || s.phase === "voting" || s.phase === "final_answering" || s.phase === "final_voting";
-  audio.onTimerTick(s.secs || 0, timedPhase);
+  audio.onTimerTick(s.secs || 0, timedPhase && !s.narrating);
+  $("testVoiceBtn").disabled = Boolean(s.narrating);
 
   $("roundBadge").textContent = s.phase === "lobby" ? "LOBBY" : `ROUND ${s.roundNum} / ${s.totalRounds}`;
   $("audBadge").hidden = !(s.audienceCount > 0);
   $("audBadge").textContent = `${s.audienceCount} AUDIENCE`;
 
   const showTimer = s.secs > 0;
-  $("timerText").textContent = showTimer ? `${s.secs}s` : "";
+  $("timerText").textContent = s.narrating ? "NARRATING" : showTimer ? `${s.secs}s` : "";
   const pct = s.totalSecs > 0 ? Math.max(0, Math.min(100, (s.secs / s.totalSecs) * 100)) : 0;
   $("timerBar").style.width = showTimer ? `${pct}%` : "0%";
-  $("timerBar").classList.toggle("warn", showTimer && s.secs <= 5);
+  $("timerBar").classList.toggle("warn", !s.narrating && showTimer && s.secs <= 5);
 
   const stage = $("stage");
   const players = s.players || [];

@@ -255,6 +255,7 @@ export class QuippyAudio {
     }
 
     this.enabled = true;
+    this._syncVoiceSession();
     this._updateMusicGain();
     this._startMusicLoop();
   }
@@ -279,6 +280,7 @@ export class QuippyAudio {
   setMuted(m) {
     this.muted = m;
     if (m) this.cancelSpeech();
+    this._syncVoiceSession();
     this._updateMusicGain();
   }
 
@@ -306,6 +308,7 @@ export class QuippyAudio {
 
   cancelSpeech() {
     this._speechSeqToken += 1;
+    const finish = this._activePlaybackDone;
     if (this._activeSourceNode) {
       try {
         this._activeSourceNode.onended = null;
@@ -325,6 +328,7 @@ export class QuippyAudio {
     if ("speechSynthesis" in window) {
       try { window.speechSynthesis.cancel(); } catch {}
     }
+    if (finish) finish(false);
     this._setDucked(false);
   }
 
@@ -369,15 +373,16 @@ export class QuippyAudio {
     } catch {}
   }
 
-  async _playAudioResponse(res) {
+  async _playAudioResponse(res, token = this._speechSeqToken) {
     const buf = await res.arrayBuffer();
-    if (!buf || buf.byteLength === 0) return false;
+    if (token !== this._speechSeqToken || !buf || buf.byteLength === 0) return false;
 
     // Prefer Web Audio API buffer playback (immune to HTMLAudioElement autoplay blocks once ctx is unlocked)
     if (this.ctx && this._narratorGainNode) {
       try {
         if (this.ctx.state === "suspended") await this.ctx.resume().catch(() => {});
         const decoded = await this.ctx.decodeAudioData(buf.slice(0));
+        if (token !== this._speechSeqToken) return false;
         await new Promise((resolve) => {
           if (this._activeSourceNode) {
             try { this._activeSourceNode.stop(); } catch {}
@@ -392,11 +397,13 @@ export class QuippyAudio {
             if (settled) return;
             settled = true;
             clearTimeout(guard);
+            if (this._activePlaybackDone === done) this._activePlaybackDone = null;
             if (this._activeSourceNode === src) this._activeSourceNode = null;
             this._setDucked(false);
             resolve();
           };
           const guard = setTimeout(done, Math.ceil((decoded.duration || 10) * 1000) + 1500);
+          this._activePlaybackDone = done;
           src.onended = done;
           src.start(0);
         });
@@ -407,7 +414,7 @@ export class QuippyAudio {
     // Fallback to HTMLAudioElement
     const ctype = (res.headers.get("content-type") || "audio/mpeg").split(";")[0];
     const blob = new Blob([buf], { type: ctype });
-    return await this._playAudioBlob(blob);
+    return token === this._speechSeqToken && await this._playAudioBlob(blob);
   }
 
   _playAudioBlob(blob) {
@@ -425,12 +432,14 @@ export class QuippyAudio {
         if (settled) return;
         settled = true;
         clearTimeout(guard);
+        if (this._activePlaybackDone === done) this._activePlaybackDone = null;
         if (this._activeVoiceEl === el) this._activeVoiceEl = null;
         this._setDucked(false);
         URL.revokeObjectURL(url);
         resolve(ok);
       };
-      const guard = setTimeout(() => done(true), 15000);
+      const guard = setTimeout(() => { el.pause(); done(false); }, 120000);
+      this._activePlaybackDone = done;
       el.onended = () => done(true);
       el.onerror = () => done(false);
       el.play().catch(() => done(false));
@@ -499,7 +508,7 @@ export class QuippyAudio {
 
   _syncVoiceSession() {
     if (!this._voiceSession.room) return;
-    const payload = { ...this._voiceSession, voice: this._serverVoice() || "browser" };
+    const payload = { ...this._voiceSession, voice: this._serverVoice() || "browser", pace: this.enabled && !this.muted };
     // Serialize updates so a quick selector change cannot leave the wrong prefetch voice.
     this._voiceSync = (this._voiceSync || Promise.resolve()).catch(() => {}).then(() =>
       fetch("/api/voice/session", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)}).catch(() => {})
@@ -528,7 +537,7 @@ export class QuippyAudio {
       });
       if (token !== this._speechSeqToken || this.muted || this.personality !== voice) return;
       if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
-        const played = await this._playAudioResponse(ttsRes);
+        const played = await this._playAudioResponse(ttsRes, token);
         if (played) return;
       }
     } catch {}
@@ -570,9 +579,10 @@ export class QuippyAudio {
     }
   }
 
-  async playNarratorCue(cue, fallbackText = "") {
+  async playNarratorCue(cue, fallbackText = "", token = this._speechSeqToken) {
     const bank = NARRATOR_LINES[this.personality] || NARRATOR_LINES.custom;
     const line = fallbackText || bank[cue] || "";
+    if (token !== this._speechSeqToken) return;
     if (line) this.onSubtitle(line);
     if (!this.enabled || this.muted) return;
 
@@ -581,8 +591,9 @@ export class QuippyAudio {
       if (voice === "custom") {
         try {
           const res = await fetch(`/api/voice/cues/${encodeURIComponent(cue)}?t=${Date.now()}`, { cache: "no-store" });
+          if (token !== this._speechSeqToken) return;
           if (res.ok && (res.headers.get("content-type") || "").startsWith("audio/")) {
-            const played = await this._playAudioResponse(res);
+            const played = await this._playAudioResponse(res, token);
             if (played) return;
           }
         } catch {
@@ -590,6 +601,7 @@ export class QuippyAudio {
         }
 
       }
+      if (token !== this._speechSeqToken) return;
       if (voice) {
         if (line) {
           try {
@@ -598,9 +610,9 @@ export class QuippyAudio {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ text: normalizeForSpeech(line), cue, voice, ...this._voiceSession }),
             });
-            if (this.personality !== voice || this.muted) return;
+            if (token !== this._speechSeqToken || this.personality !== voice || this.muted) return;
             if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
-              const played = await this._playAudioResponse(ttsRes);
+              const played = await this._playAudioResponse(ttsRes, token);
               if (played) return;
             }
           } catch {
@@ -609,6 +621,7 @@ export class QuippyAudio {
         }
       }
 
+      if (token !== this._speechSeqToken) return;
       if (voice) {
         if (line && this.personality === voice) this.onSubtitle(line + " [" + (voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : "Gaming commentator") + " unavailable — check voice setup]");
         return;
@@ -618,6 +631,26 @@ export class QuippyAudio {
 
     this._cuePromise = p.catch(() => {});
     await this._cuePromise;
+  }
+
+  async narratePhase(phase, lines, landslide = false) {
+    this.cancelSpeech();
+    const token = this._speechSeqToken;
+    const cue = landslide && (phase === "reveal" || phase === "final_reveal") ? "landslide" : PHASE_TO_CUE[phase];
+    if (cue) await this.playNarratorCue(cue, "", token);
+    for (const line of lines) {
+      if (token !== this._speechSeqToken || !this.enabled || this.muted || !this.readAnswersEnabled) return;
+      await this.speakText(line, token);
+      await new Promise(resolve => setTimeout(resolve, 220));
+    }
+  }
+
+  async completePhase(serial) {
+    if (!this._voiceSession.room || !Number.isInteger(serial)) return;
+    try {
+      await fetch("/api/voice/complete", {method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({...this._voiceSession, serial})});
+    } catch {}
   }
 
   async testVoice() {
@@ -667,7 +700,7 @@ export class QuippyAudio {
 
     let cue = PHASE_TO_CUE[phase];
     if ((phase === "reveal" || phase === "final_reveal") && extra.landslide) cue = "landslide";
-    if (cue) {
+    if (cue && !extra.managed) {
       this.playNarratorCue(cue);
     }
     if ((phase === "reveal" || phase === "final_reveal") && extra.landslide) {

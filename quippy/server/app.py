@@ -25,7 +25,8 @@ from .auth import RateLimiter
 from .qr import qr_svg
 from .rooms import RoomManager
 from quippy.core.classic import ClassicGame
-from .voice_cache import VoiceCache, future_lines, round_scope
+from .voice_cache import VoiceCache, future_lines, round_scope, cue_scope, speech_text
+from .narrator_lines import NARRATOR_LINES, CUE_ORDER
 
 MAX_WS_PAYLOAD_BYTES = 256 * 1024  # 256 KB
 
@@ -111,6 +112,13 @@ class VoiceSessionReq(BaseModel):
     room: str
     token: str
     voice: str
+    pace: bool = False
+
+
+class NarrationDoneReq(BaseModel):
+    room: str
+    token: str
+    serial: int
 
 
 def create_app(
@@ -144,12 +152,19 @@ def create_app(
             return
         if not (is_pocket_tts_ready(base_dir=base_dir) or LocalVoiceTTSConfig.from_env().is_configured):
             return
-        plans = [
-            (round_scope(room) + (room.narrator_voice,), future_lines(room.game))
-            for room in manager.rooms.values()
-            if isinstance(room.game, ClassicGame) and room.presentation_token in room.sockets
-            and room.narrator_voice in ("custom", "gamer", "quipity", "sidekick")
-        ]
+        plans = []
+        for room in manager.rooms.values():
+            if not isinstance(room.game, ClassicGame) or room.presentation_token not in room.sockets:
+                continue
+            voice = room.narrator_voice
+            if voice not in NARRATOR_LINES:
+                continue
+            bank = NARRATOR_LINES[voice]
+            cues = [speech_text(bank[cue]) for cue in CUE_ORDER
+                    if not (voice == "custom" and _find_cue_file(cue))]
+            plans.append((cue_scope(room, voice), cues))
+            if room.game.phase.value not in ("lobby", "winner_celebration"):
+                plans.append((round_scope(room) + (voice,), future_lines(room.game)))
         voice_cache.sync(plans)
 
     async def _tick_loop() -> None:
@@ -157,6 +172,8 @@ def create_app(
             await asyncio.sleep(0.25)
             for room in list(manager.rooms.values()):
                 prev_ver = getattr(room.game, "state_version", 0)
+                if isinstance(room.game, ClassicGame) and room.presentation_token not in room.sockets:
+                    room.game.set_narration_enabled(False)
                 room.game.tick()
                 if getattr(room.game, "state_version", 0) != prev_ver:
                     await manager.broadcast_room(room)
@@ -381,8 +398,24 @@ def create_app(
         if req.voice not in ("custom", "gamer", "quipity", "sidekick", "browser"):
             raise HTTPException(status_code=400, detail="Unknown narrator.")
         room.narrator_voice = req.voice
+        if isinstance(room.game, ClassicGame):
+            prev = room.game.state_version
+            room.game.set_narration_enabled(req.pace and req.token in room.sockets)
+            if room.game.state_version != prev:
+                await manager.broadcast_room(room)
         refresh_voice_queue()
         return {"voice": req.voice}
+
+    @app.post("/api/voice/complete")
+    async def narration_complete(req: NarrationDoneReq):
+        room = manager.get_room(req.room)
+        session = manager.tokens.verify(req.token, room.code) if room else None
+        if not session or session.role != Role.PRESENTATION:
+            raise HTTPException(status_code=403, detail="Invalid presentation session.")
+        released = isinstance(room.game, ClassicGame) and room.game.complete_narration(req.serial)
+        if released:
+            await manager.broadcast_room(room)
+        return {"released": released}
 
     @app.post("/api/voice/speak")
     async def speak_voice(req: SpeakReq) -> Response:
@@ -396,7 +429,10 @@ def create_app(
             if not session or session.role not in (Role.HOST, Role.PRESENTATION):
                 raise HTTPException(status_code=403, detail="Invalid narration session.")
             if voice_prefetch_enabled and isinstance(room.game, ClassicGame):
-                synth, status = await voice_cache.get(round_scope(room) + (req.voice,), req.text)
+                bank = NARRATOR_LINES.get(req.voice, {})
+                is_cue = req.cue in bank and speech_text(bank[req.cue]) == speech_text(req.text)
+                scope = cue_scope(room, req.voice) if is_cue else round_scope(room) + (req.voice,)
+                synth, status = await voice_cache.get(scope, req.text)
             else:
                 synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg, voice=req.voice)
         else:
@@ -486,7 +522,12 @@ def create_app(
         except WebSocketDisconnect:
             pass
         finally:
-            room.sockets.pop(token, None)
+            if room.sockets.get(token) is websocket:
+                room.sockets.pop(token, None)
+            if st.role == Role.PRESENTATION and token not in room.sockets and isinstance(room.game, ClassicGame):
+                room.game.set_narration_enabled(False)
+                refresh_voice_queue()
+                await manager.broadcast_room(room)
             if st.role == Role.PLAYER and hasattr(room.game, "set_player_connected"):
                 room.game.set_player_connected(PlayerId(st.actor_id), False)
                 await manager.broadcast_room(room)

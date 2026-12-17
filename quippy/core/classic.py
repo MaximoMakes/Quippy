@@ -151,6 +151,11 @@ class ClassicGame(GameMode):
         self.phase_duration_ms: int = 1
         self.paused: bool = False
         self.pause_began_ms: int = 0
+        self.phase_serial = 0
+        self.narration_enabled = False
+        self.narration_until_ms = 0
+        self.narration_remaining_ms = 0
+        self.narration_min_end_ms = 0
 
         self.players: dict[PlayerId, PlayerState] = {}
         self.player_order: list[PlayerId] = []
@@ -188,7 +193,25 @@ class ClassicGame(GameMode):
     def remaining_ms(self) -> int:
         if self.phase in (Phase.LOBBY, Phase.SCOREBOARD, Phase.WINNER_CELEBRATION):
             return 0
+        if self.narration_until_ms:
+            return self.narration_remaining_ms
         return max(0, self.phase_end_ms - self._effective_now_ms())
+
+    def set_narration_enabled(self, enabled: bool) -> None:
+        self.narration_enabled = enabled
+        if not enabled:
+            self.complete_narration(self.phase_serial, grace=False)
+
+    def complete_narration(self, serial: int, *, grace: bool = True) -> bool:
+        if serial != self.phase_serial or not self.narration_until_ms:
+            return False
+        now = self._effective_now_ms()
+        self.phase_end_ms = now + self.narration_remaining_ms
+        self.narration_until_ms = 0
+        self.narration_remaining_ms = 0
+        self.narration_min_end_ms = now + (2500 if grace else 0)
+        self._bump()
+        return True
 
     # ------------------------------------------------------------------
     # Player & Spectator Membership
@@ -397,6 +420,16 @@ class ClassicGame(GameMode):
         self.phase_start_ms = now
         self.phase_duration_ms = max(1, duration_ms)
         self.phase_end_ms = now + duration_ms
+        self.phase_serial += 1
+        self.narration_until_ms = 0
+        self.narration_remaining_ms = 0
+        self.narration_min_end_ms = 0
+        if self.narration_enabled and new_phase in (
+            Phase.INTRODUCTION, Phase.ANSWERING, Phase.VOTING, Phase.REVEAL,
+            Phase.FINAL_ANSWERING, Phase.FINAL_VOTING, Phase.FINAL_REVEAL, Phase.BEST_QUIP,
+        ):
+            self.narration_remaining_ms = duration_ms
+            self.narration_until_ms = now + (300_000 if new_phase == Phase.FINAL_VOTING else 120_000)
         if new_phase in (Phase.VOTING, Phase.FINAL_VOTING):
             self.matchup_serial += 1
         self._bump()
@@ -726,6 +759,17 @@ class ClassicGame(GameMode):
             return events
 
         now = self.clock.now_ms()
+        if self.narration_until_ms:
+            if now >= self.narration_until_ms:
+                self.complete_narration(self.phase_serial, grace=False)
+            else:
+                events = list(self.pending_events)
+                self.pending_events.clear()
+                return events
+        if now < self.narration_min_end_ms:
+            events = list(self.pending_events)
+            self.pending_events.clear()
+            return events
 
         if self.phase == Phase.INTRODUCTION and now >= self.phase_end_ms:
             if self.is_final_round():
@@ -871,6 +915,8 @@ class ClassicGame(GameMode):
                 delta = self.clock.now_ms() - self.pause_began_ms
                 self.phase_start_ms += delta
                 self.phase_end_ms += delta
+                if self.narration_min_end_ms:
+                    self.narration_min_end_ms += delta
                 self.paused = False
                 self.pause_began_ms = 0
                 self._bump()
@@ -880,6 +926,8 @@ class ClassicGame(GameMode):
         if cmd_type == "extend_time":
             ms = max(1_000, min(120_000, int(payload.get("ms", 15_000))))
             self.phase_end_ms += ms
+            if self.narration_until_ms:
+                self.narration_remaining_ms += ms
             self.phase_duration_ms += ms
             self._bump()
             return CommandResult(True)
@@ -1166,6 +1214,8 @@ class ClassicGame(GameMode):
             "hasCustomAvatar": p.custom_avatar_data is not None,
             "score": p.score,
             "paused": self.paused,
+            "phaseSerial": self.phase_serial,
+            "narrating": bool(self.narration_until_ms),
             "roundNum": self.round_num,
             "rounds": self.settings.total_rounds,
             "timerMode": self.settings.timer_mode,
@@ -1255,6 +1305,8 @@ class ClassicGame(GameMode):
             "host": False,
             "audience": True,
             "paused": self.paused,
+            "phaseSerial": self.phase_serial,
+            "narrating": bool(self.narration_until_ms),
             "roundNum": self.round_num,
             "rounds": self.settings.total_rounds,
             "secs": rem // 1000,
@@ -1302,6 +1354,8 @@ class ClassicGame(GameMode):
             "phase": self.phase.value,
             "state_version": self.state_version,
             "paused": self.paused,
+            "phaseSerial": self.phase_serial,
+            "narrating": bool(self.narration_until_ms),
             "roundNum": self.round_num,
             "totalRounds": self.settings.total_rounds,
             "isFinalRound": self.is_final_round(),
