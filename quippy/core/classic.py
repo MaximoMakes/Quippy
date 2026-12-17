@@ -415,6 +415,8 @@ class ClassicGame(GameMode):
         if self.is_final_round():
             self.final_prompt = self._next_prompt()
             self.final_entries = [FinalEntry(author=p.id) for p in active]
+            # Fix the anonymous display order before answers arrive so audio can be pre-rendered.
+            self.rng.shuffle(self.final_entries)
             self.final_voters.clear()
             self.final_aud_voters.clear()
             if self.settings.include_intro:
@@ -532,7 +534,6 @@ class ClassicGame(GameMode):
         for fe in self.final_entries:
             if fe.answer is None:
                 fe.answer = self.rng.choice(NO_ANSWER_DEFAULTS)
-        self.rng.shuffle(self.final_entries)
         self.final_voters.clear()
         self.final_aud_voters.clear()
         self._set_phase(Phase.FINAL_VOTING, self._final_vote_ms())

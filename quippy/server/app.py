@@ -24,6 +24,8 @@ from quippy.paths import package_dir, runtime_root, prepare_packs
 from .auth import RateLimiter
 from .qr import qr_svg
 from .rooms import RoomManager
+from quippy.core.classic import ClassicGame
+from .voice_cache import VoiceCache, future_lines, round_scope
 
 MAX_WS_PAYLOAD_BYTES = 256 * 1024  # 256 KB
 
@@ -100,6 +102,8 @@ class JoinRoomReq(BaseModel):
 class SpeakReq(BaseModel):
     text: str
     cue: str = ""
+    room: str = ""
+    token: str = ""
 
 
 def create_app(
@@ -122,6 +126,20 @@ def create_app(
     storage = QuippyStorage(db_path, enabled=enable_storage)
     manager = RoomManager(content=content, storage=storage)
     limiter = RateLimiter(max_events=60, window_sec=5.0)
+    voice_cache = VoiceCache(lambda text: synthesize_speech(text, base_dir=base_dir, config=LocalVoiceTTSConfig.from_env()))
+    voice_prefetch_enabled = os.environ.get("QUIPPY_VOICE_PREFETCH", "1") != "0"
+
+    def refresh_voice_queue():
+        if not voice_prefetch_enabled:
+            return
+        if not (is_pocket_tts_ready(base_dir=base_dir) or LocalVoiceTTSConfig.from_env().is_configured):
+            return
+        plans = [
+            (round_scope(room), future_lines(room.game))
+            for room in manager.rooms.values()
+            if isinstance(room.game, ClassicGame) and room.presentation_token in room.sockets
+        ]
+        voice_cache.sync(plans)
 
     async def _tick_loop() -> None:
         while True:
@@ -131,6 +149,7 @@ def create_app(
                 room.game.tick()
                 if getattr(room.game, "state_version", 0) != prev_ver:
                     await manager.broadcast_room(room)
+            refresh_voice_queue()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -139,8 +158,11 @@ def create_app(
             yield
         finally:
             task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await voice_cache.close()
 
     app = FastAPI(title="Quippy 4.0-5.5", version="5.5.0", lifespan=lifespan)
+    app.state.voice_cache = voice_cache
     app.state.manager = manager
     app.state.content = content
     app.state.storage = storage
@@ -342,10 +364,21 @@ def create_app(
     @app.post("/api/voice/speak")
     async def speak_voice(req: SpeakReq) -> Response:
         cfg = LocalVoiceTTSConfig.from_env()
-        synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg)
+        status = "direct"
+        if req.room:
+            room = manager.get_room(req.room)
+            session = manager.tokens.verify(req.token, room.code) if room else None
+            if not session or session.role not in (Role.HOST, Role.PRESENTATION):
+                raise HTTPException(status_code=403, detail="Invalid narration session.")
+            if voice_prefetch_enabled and isinstance(room.game, ClassicGame):
+                synth, status = await voice_cache.get(round_scope(room), req.text)
+            else:
+                synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg)
+        else:
+            synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg)
         if synth is not None:
             audio_bytes, ctype = synth
-            return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store"})
+            return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store", "X-Quippy-Voice-Cache": status})
         cue_file = _find_cue_file(req.cue) if req.cue else None
         return Response(
             content=json.dumps({
@@ -423,6 +456,7 @@ def create_app(
                     }
                 )
                 if ok:
+                    refresh_voice_queue()
                     await manager.broadcast_room(room)
         except WebSocketDisconnect:
             pass

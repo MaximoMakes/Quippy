@@ -182,6 +182,7 @@ export class QuippyAudio {
     this._cuePromise = Promise.resolve();
     this._speechPrimed = false;
     this._voices = [];
+    this._voiceSession = {};
 
     if ("speechSynthesis" in window) {
       try {
@@ -456,6 +457,10 @@ export class QuippyAudio {
     }
   }
 
+  setVoiceSession(room, token) {
+    this._voiceSession = room && token ? { room, token } : {};
+  }
+
   async speakText(text, seqToken = null) {
     const raw = String(text || "").trim().slice(0, 400);
     const spoken = normalizeForSpeech(raw);
@@ -473,7 +478,7 @@ export class QuippyAudio {
       const ttsRes = await fetch("/api/voice/speak", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: spoken }),
+        body: JSON.stringify({ text: spoken, ...this._voiceSession }),
       });
       if (token !== this._speechSeqToken || this.muted || this.personality !== "custom") return;
       if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
@@ -541,7 +546,7 @@ export class QuippyAudio {
             const ttsRes = await fetch("/api/voice/speak", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ text: normalizeForSpeech(line), cue }),
+              body: JSON.stringify({ text: normalizeForSpeech(line), cue, ...this._voiceSession }),
             });
             if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
               const played = await this._playAudioResponse(ttsRes);

@@ -312,6 +312,7 @@ async function boot() {
     joinUrl = `${location.origin}/play?room=${roomCode}`;
   }
 
+  audio.setVoiceSession(roomCode, presToken);
   $("roomBadge").textContent = `ROOM ${roomCode}`;
   if (hostToken) {
     $("hostLink").href = `/host?room=${encodeURIComponent(roomCode)}&token=${encodeURIComponent(hostToken)}`;
