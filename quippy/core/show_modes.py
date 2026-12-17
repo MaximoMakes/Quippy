@@ -140,17 +140,28 @@ class RelayGame(ClassicGame):
         if self.phase==Phase.PROMPT_WRITING:
             return "Locked in. Waiting for the rest of the room!"
         return super()._hold_note_player(p)
+    def _entry_parts(self, entry):
+        if entry.hidden:
+            return []
+        index=(self.relay_order.index(entry.author)-2)%len(self.relay_order)
+        return list(self.chains[index])
     def project_for_player(self,player_id):
         out=super().project_for_player(player_id)
         if out["screen"]=="writePrompt":
             out.update(maxPromptLength=self.LIMIT,writeTitle=self.TITLES[self.relay_stage],writeHelp=self.HELP[self.relay_stage],
-                writeContext=self._context(self._chain_index(player_id)),finalRound=False)
+                writeContext=self._context(self._chain_index(player_id)),finalRound=False,
+                relayStage=self.relay_stage)
         if self.phase==Phase.FINAL_VOTING:
-            out["ballotTitle"]="VOTE FOR THE FUNNIEST CHAIN"
+            out["ballotTitle"]="VOTE FOR THE FUNNIEST CHAIN" if self.mode_id=="context_collapse" else "CHOOSE THE TOP STORY"
+            for option in out.get("options",[]):
+                option["parts"]=self._entry_parts(self.final_entries[option["idx"]])
         return out
     def project_for_presentation(self):
         out=super().project_for_presentation()
-        out.update(modeName=self.display_name,relayMode=True)
+        out.update(modeName=self.display_name,relayMode=True,relayStage=self.relay_stage)
+        if self.phase in (Phase.FINAL_VOTING,Phase.FINAL_REVEAL):
+            for item,entry in zip(out.get("finalEntries",[]),self.final_entries):
+                item["parts"]=self._entry_parts(entry)
         if self.phase==Phase.PROMPT_WRITING:
             active={p.id for p in self.connected_players()} & set(self.relay_order)
             out.update(promptCount=len(active & self.relay_done),promptTotal=len(active),

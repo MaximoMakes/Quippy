@@ -43,6 +43,7 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
 @media(max-width:800px) { #dash { grid-template-columns:1fr; } .settings-grid { grid-template-columns:1fr; } }
 
 </style>
+<link rel="stylesheet" href="/shared/show-themes.css">
 </head>
 <body>
 <header class="row" style="justify-content:space-between">
@@ -83,6 +84,7 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
       <label>Mode: <select id="modeSelect"></select></label>
       <label>Pack: <select id="packSelect"></select></label>
     </div>
+    <details id="hostModeDetails"><summary>Browse the game collection</summary><div id="hostModeGallery" class="mode-gallery compact"></div></details>
     <div class="row toggle-group">
       <label><input type="checkbox" id="matureToggle"> Include 18+ Packs</label>
       <label><input type="checkbox" id="anonToggle"> Anonymous Results</label>
@@ -149,6 +151,7 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
 <script type="module">
 import { QuippySocket } from "/shared/quippy-ws.js";
 import { QuippyAudio } from "/shared/audio.js";
+import { mountGallery,syncGallery,modeInfo } from "/shared/mode-gallery.js";
 
 const $ = (id) => document.getElementById(id);
 let sock = null;
@@ -198,7 +201,7 @@ function connect(room, token) {
 
 function render(s) {
   cur = s;
-  $("roomInfo").textContent = `Room ${s.room} • ${s.mode}`;
+  $("roomInfo").textContent = `Room ${s.room} • ${modeInfo(s.mode)[1]}`;
   $("phasePill").textContent = s.phase.toUpperCase();
   $("timerPill").textContent = s.paused ? `PAUSED (${s.secs}s)` : `${s.secs}s`;
 
@@ -210,8 +213,11 @@ function render(s) {
     for (const m of s.modes) {
       $("modeSelect").add(new Option(m.name, m.id));
     }
+    mountGallery($("hostModeGallery"),$("modeSelect"),s.modes,id=>sock?.send("switch_mode",{mode:id}));
   }
   $("modeSelect").value = s.mode;
+  $("modeSelect").disabled=s.phase!=="lobby";
+  syncGallery($("hostModeGallery"),s.mode,s.phase!=="lobby");
   $("workshopApply").disabled=s.phase!=="lobby"||s.mode!=="classic";
   $("workshopStatus").textContent=s.activePack==="__room_custom__"?"Workshop pack active in this room.":"";
   $("playlistStatus").textContent=(s.playlist||[]).length?`Saved playlist: ${(s.playlist||[]).join(" → ")} · game ${(s.playlistIndex??-1)+1}/${s.playlist.length}`:"No saved playlist";

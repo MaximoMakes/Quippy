@@ -53,6 +53,7 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
 .section-number { color:#392f4c; }
 @media(max-width:740px) { .menu-card,.menu-card.host-card { transform:none; } }
 </style>
+<link rel="stylesheet" href="/shared/show-themes.css">
 </head>
 <body>
 <main class="wrap anim-pop">
@@ -81,12 +82,8 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
         <span class="section-number" aria-hidden="true">02</span>
         <h2>I'm hosting.</h2>
         <p>Start a new room, manage players and prompts from your Host Dashboard, and launch the TV Presentation.</p>
-        <label style="display:flex;flex-direction:column;gap:6px;font-size:0.9rem;color:var(--ink-muted);">
-          Game Mode
-          <select id="modeSelect">
-            <option value="classic">Classic Quippy</option>
-          </select>
-        </label>
+        <p id="chosenMode" aria-live="polite"><strong>Classic Quippy</strong> — the original comedy showdown.</p>
+        <select id="modeSelect" aria-label="Game mode" hidden><option value="classic">Classic Quippy</option></select>
       </div>
       <div class="stack">
         <button id="hostCreateBtn" type="button">Create Room &amp; Open Host Dashboard</button>
@@ -103,12 +100,14 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
     </div>
   </section>
 
+  <section class="card" id="gameGallerySection"><div class="eyebrow">THE QUIPPY COLLECTION</div><h2 style="margin:8px 0">Pick your show.</h2><p style="color:var(--ink-muted)">Choose a game below, then create your room.</p><div id="modeGallery" class="mode-gallery" aria-label="Choose a game"></div></section>
   <div class="err" id="errBox" role="alert"></div>
   <section class="card" style="margin-top:16px"><h2>Hall of Fame</h2><button id="statsBtn" class="quiet">Load player statistics</button><div id="statsList"></div></section>
   <footer class="menu-footer">MADE FOR THE BIG SCREEN · PLAY ANYWHERE</footer>
 </main>
 
 <script type="module">
+import { mountGallery,modeInfo } from "/shared/mode-gallery.js";
 const $ = (id) => document.getElementById(id);
 
 async function loadModes() {
@@ -121,6 +120,11 @@ async function loadModes() {
     for (const m of data.modes || []) {
       sel.add(new Option(m.name, m.id));
     }
+    sel.value="classic";
+    mountGallery($("modeGallery"),sel,data.modes||[],id=>{
+      const info=modeInfo(id);$("chosenMode").textContent=info[1]+" — "+info[2];
+      $("hostCreateBtn").textContent="Host "+info[1];
+    });
   } catch {}
 }
 
