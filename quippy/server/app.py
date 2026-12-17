@@ -173,11 +173,20 @@ def create_app(
     voice_cache = VoiceCache(render_voice, scoped_synth=lambda scope, text: render_voice(text, scope[-1]))
     voice_prefetch_enabled = os.environ.get("QUIPPY_VOICE_PREFETCH", "1") != "0"
 
+    previous_voice_plan = None
+    previous_voice_refresh = 0.0
     def refresh_voice_queue():
+        nonlocal previous_voice_plan, previous_voice_refresh
         if not voice_prefetch_enabled:
             return
         if not (remote_config() or is_pocket_tts_ready(base_dir=base_dir) or LocalVoiceTTSConfig.from_env().is_configured):
             return
+        signature = tuple((room.code,id(room.game),getattr(room.game,"state_version",0),room.narrator_voice)
+                          for room in manager.rooms.values() if room.presentation_token in room.sockets)
+        now=time.monotonic()
+        if signature==previous_voice_plan and now-previous_voice_refresh<2:
+            return
+        previous_voice_plan, previous_voice_refresh=signature,now
         plans = []
         cue_plans = {}
         for room in manager.rooms.values():
@@ -483,7 +492,14 @@ def create_app(
                 raise HTTPException(status_code=403, detail="Invalid narration session.")
             if voice_prefetch_enabled and isinstance(room.game, ClassicGame):
                 scope = static_scope(req.voice) if is_static(req.voice,req.text) else round_scope(room) + (req.voice,)
-                synth, status = await voice_cache.get(scope, req.text)
+                # A persisted standard cue can bypass a busy neural worker entirely.
+                synth = None
+                if is_static(req.voice,req.text) and not remote_config() and not LocalVoiceTTSConfig.from_env().is_configured:
+                    synth = await asyncio.to_thread(standard_audio.lookup,req.voice,req.text)
+                if synth:
+                    status = "disk"
+                else:
+                    synth, status = await voice_cache.get(scope, req.text)
             else:
                 synth = await asyncio.to_thread(render_voice, req.text, req.voice)
         else:

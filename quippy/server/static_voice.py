@@ -12,8 +12,10 @@ from .narrator_lines import NARRATOR_LINES, REACTIONS
 from .voice_cache import speech_text
 
 MAX_CLIP = 2*1024*1024
-STATIC_LINES = {voice: frozenset(speech_text(x) for x in (*bank.values(), *REACTIONS))
+STATIC_SLOTS = {voice: {**{speech_text(text):cue for cue,text in bank.items()},
+                       **{speech_text(text):f"reaction_{i}" for i,text in enumerate(REACTIONS)}}
                 for voice,bank in NARRATOR_LINES.items()}
+STATIC_LINES = {voice:frozenset(slots) for voice,slots in STATIC_SLOTS.items()}
 
 def is_static(voice, text):
     return speech_text(text) in STATIC_LINES.get(voice, ())
@@ -36,8 +38,8 @@ class StaticVoice:
 
     def _key(self, voice, text):
         # Stable slots: new model/settings overwrite old recordings instead of growing disk usage.
-        slot = hashlib.sha256((voice+"\0"+text).encode()).hexdigest()
-        values = [self.revision,self.model_version,voice,str(provider._speech_temperature()),str(provider._speech_steps()),
+        slot = voice+"_"+STATIC_SLOTS[voice][text]
+        values = [self.revision,self.model_version,voice,text,str(provider._speech_temperature()),str(provider._speech_steps()),
                   os.environ.get("QUIPPY_VOICE_CACHE_REVISION","1")]
         if voice == "custom":
             path=provider.resolve_voice_prompt_path(self.base_dir)
@@ -60,21 +62,31 @@ class StaticVoice:
         except (wave.Error,EOFError):
             return False
 
+    def lookup(self, voice, text):
+        text=speech_text(text)
+        if not self.enabled or not is_static(voice,text):
+            return None
+        path, stamp=self._key(voice,text)
+        try:
+            with path.open("rb") as stream:
+                marker=stream.read(64)
+                raw=stream.read(MAX_CLIP+1)
+            if marker==stamp and self.valid((raw,"audio/wav")):
+                self.hits+=1
+                return raw,"audio/wav"
+        except OSError:
+            pass
+        return None
+
     def render(self, voice, text, synth):
         text=speech_text(text)
         if not self.enabled or not is_static(voice,text):
             return synth()
         with self.lock:
+            cached=self.lookup(voice,text)
+            if cached:
+                return cached
             path, stamp=self._key(voice,text)
-            try:
-                with path.open("rb") as stream:
-                    marker=stream.read(64)
-                    raw=stream.read(MAX_CLIP+1)
-                if marker==stamp and self.valid((raw,"audio/wav")):
-                    self.hits+=1
-                    return raw,"audio/wav"
-            except OSError:
-                pass
             self.misses+=1
             audio=synth()
             if self.valid(audio):

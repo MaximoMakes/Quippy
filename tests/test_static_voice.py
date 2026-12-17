@@ -17,6 +17,8 @@ class TestStaticVoice(unittest.TestCase):
             self.assertEqual(a.render("sidekick",line,synth),b.render("sidekick",line,synth))
             self.assertEqual(len(calls),1)
             self.assertEqual(b.snapshot()["disk_hits"],1)
+            self.assertIsNotNone(b.lookup("sidekick",line))
+            self.assertIsNone(b.lookup("sidekick","private player answer"))
             self.assertEqual(len(list(Path(tmp).glob("*.clip"))),1)
             for _ in range(2):
                 b.render("sidekick","private player answer",synth)
