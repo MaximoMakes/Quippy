@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import socket
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from quippy.core.classic import ClassicGame
 from .voice_cache import VoiceCache, future_lines, round_scope, cue_scope, speech_text
 from .narrator_lines import NARRATOR_LINES, CUE_ORDER
 from .narrator_lines import REACTIONS
+from .static_voice import StaticVoice, is_static, static_scope
 
 MAX_WS_PAYLOAD_BYTES = 256 * 1024  # 256 KB
 
@@ -48,6 +50,16 @@ EXT_TO_MIME = {v: k for k, v in ALLOWED_AUDIO_MIME_TO_EXT.items()}
 EXT_TO_MIME[".mp3"] = "audio/mpeg"
 EXT_TO_MIME[".wav"] = "audio/wav"
 
+
+
+def process_rss_mb():
+    try:
+        for line in Path("/proc/self/status").read_text().splitlines():
+            if line.startswith("VmRSS:"):
+                return round(int(line.split()[1])/1024,1)
+    except (OSError,ValueError):
+        pass
+    return None
 
 
 def detect_lan_ip() -> str:
@@ -145,12 +157,18 @@ def create_app(
     storage = QuippyStorage(db_path, enabled=enable_storage)
     manager = RoomManager(content=content, storage=storage)
     limiter = RateLimiter(max_events=60, window_sec=5.0)
+    standard_audio = StaticVoice(db_path.parent / "standard_voice", base_dir)
+    boot_wall, boot_cpu = time.monotonic(), time.process_time()
+
     def render_voice(text, voice="custom"):
         if remote_config():
             audio = remote_speech(text, voice)
             if audio is not None or os.environ.get("QUIPPY_VOICE_WORKER_FALLBACK","1") == "0":
                 return audio
-        return synthesize_speech(text, base_dir=base_dir, config=LocalVoiceTTSConfig.from_env(), voice=voice)
+        cfg = LocalVoiceTTSConfig.from_env()
+        synth = lambda: synthesize_speech(text, base_dir=base_dir, config=cfg, voice=voice)
+        # External endpoints may change voice/model independently; do not persist their output.
+        return synth() if cfg.is_configured or remote_config() else standard_audio.render(voice,text,synth)
 
     voice_cache = VoiceCache(render_voice, scoped_synth=lambda scope, text: render_voice(text, scope[-1]))
     voice_prefetch_enabled = os.environ.get("QUIPPY_VOICE_PREFETCH", "1") != "0"
@@ -161,6 +179,7 @@ def create_app(
         if not (remote_config() or is_pocket_tts_ready(base_dir=base_dir) or LocalVoiceTTSConfig.from_env().is_configured):
             return
         plans = []
+        cue_plans = {}
         for room in manager.rooms.values():
             if not isinstance(room.game, ClassicGame) or room.presentation_token not in room.sockets:
                 continue
@@ -173,11 +192,13 @@ def create_app(
                         if not (voice == "custom" and _find_cue_file(cue))]
                 if voice == voices[-1]:
                     cues += list(REACTIONS)
-                plans.append((cue_scope(room, voice), cues))
+                cue_plans.setdefault(voice, cues)
                 if room.game.phase.value not in ("lobby", "winner_celebration"):
                     lines = future_lines(room.game, duo_speaker=voice if len(voices)>1 else None)
                     plans.append((round_scope(room) + (voice,), lines))
-        voice_cache.sync(plans)
+        # One copy of each standard line per speaker across all rooms. The
+        # scheduler interleaves active-room prompt plans with reusable cues.
+        voice_cache.sync(plans + [(static_scope(voice), cues) for voice,cues in cue_plans.items()])
 
     async def _tick_loop() -> None:
         last_prompt_mode_timer = {}
@@ -306,6 +327,12 @@ def create_app(
             "total_prompts": content.total_prompt_count(),
             "packs": len(content.manifests),
             "storage_enabled": storage.enabled,
+            "voice_performance": voice_cache.snapshot(),
+            "standard_audio": standard_audio.snapshot(),
+            "process_cpu_average_cores": round((time.process_time()-boot_cpu)/max(.001,time.monotonic()-boot_wall),3),
+            "voice_threads": os.environ.get("QUIPPY_TTS_THREADS","auto"),
+            "voice_backend": "remote" if remote_config() else "pocket-tts",
+            "process_rss_mb": process_rss_mb(),
             "lan_security_note": "LAN HTTP sessions do not provide transport encryption; deploy behind TLS (Render/Fly/Railway/reverse proxy) for public internet hosting.",
         }
 
@@ -446,7 +473,8 @@ def create_app(
     async def speak_voice(req: SpeakReq) -> Response:
         if req.voice not in ("custom", "gamer", "quipity", "sidekick"):
             raise HTTPException(status_code=400, detail="Unknown server narrator.")
-        cfg = LocalVoiceTTSConfig.from_env()
+        if not req.text.strip() or len(req.text)>500:
+            raise HTTPException(status_code=400, detail="Speech must contain 1–500 characters.")
         status = "direct"
         if req.room:
             room = manager.get_room(req.room)
@@ -454,9 +482,7 @@ def create_app(
             if not session or session.role not in (Role.HOST, Role.PRESENTATION):
                 raise HTTPException(status_code=403, detail="Invalid narration session.")
             if voice_prefetch_enabled and isinstance(room.game, ClassicGame):
-                bank = NARRATOR_LINES.get(req.voice, {})
-                is_cue = req.cue in bank and speech_text(bank[req.cue]) == speech_text(req.text)
-                scope = cue_scope(room, req.voice) if is_cue or speech_text(req.text) in REACTIONS else round_scope(room) + (req.voice,)
+                scope = static_scope(req.voice) if is_static(req.voice,req.text) else round_scope(room) + (req.voice,)
                 synth, status = await voice_cache.get(scope, req.text)
             else:
                 synth = await asyncio.to_thread(render_voice, req.text, req.voice)

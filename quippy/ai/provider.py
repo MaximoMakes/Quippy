@@ -158,7 +158,7 @@ def _shape_quipity(wav_bytes: bytes) -> bytes:
         )
         result = subprocess.run(
             ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-             "-i", "pipe:0", "-af", filters, "-f", "s16le", "-ac", "1",
+             "-threads", "1", "-filter_threads", "1", "-i", "pipe:0", "-af", filters, "-f", "s16le", "-ac", "1",
              "-ar", str(sr), "pipe:1"],
             input=wav_bytes, capture_output=True, timeout=8, check=True,
         )
@@ -259,6 +259,10 @@ def synthesize_pocket_tts(
                 if threads.isdigit() and 1 <= int(threads) <= 32:
                     import torch
                     torch.set_num_threads(int(threads))
+                    try:
+                        torch.set_num_interop_threads(1)
+                    except RuntimeError:
+                        pass
                 model = TTSModel.load_model(temp=_speech_temperature(), sampler_decode_steps=_speech_steps())
                 _POCKET_CACHE["model"] = model
                 _POCKET_CACHE["preset_states"] = {}

@@ -140,6 +140,8 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
   </section>
   <section class="card">
     <h3 style="margin-top:0"><span class="section-number" aria-hidden="true">04</span> Network Diagnostics</h3>
+    <div id="voicePerf" class="row" style="flex-wrap:wrap;gap:8px"></div>
+    <button id="refreshDiagBtn" class="quiet" type="button">Refresh performance</button>
     <pre id="diagOut" class="log">Loading...</pre>
   </section>
 
@@ -178,8 +180,15 @@ function esc(s) {
 
 async function loadDiag() {
   const res = await fetch("/api/diagnostics");
-  $("diagOut").textContent = JSON.stringify(await res.json(), null, 2);
+  const d=await res.json(),v=d.voice_performance||{},a=d.standard_audio||{};
+  $("diagOut").textContent = JSON.stringify(d, null, 2);
+  $("voicePerf").replaceChildren();
+  for(const label of [`CPU: ${d.process_cpu_average_cores??"?"} cores avg`,`RAM: ${d.process_rss_mb??"?"} MB`,`Cache hit: ${v.cache_hit_rate==null?"—":Math.round(100*v.cache_hit_rate)+"%"}`,`Queue: ${v.pending??0} pending`,`Disk reuse: ${a.disk_hits??0}`,`Render: ${v.mean_render_seconds??"—"} s avg`]){
+    const span=document.createElement("span");span.className="pill";span.textContent=label;$("voicePerf").append(span);
+  }
 }
+
+$("refreshDiagBtn").onclick=()=>loadDiag().catch(()=>{$("diagOut").textContent="Diagnostics unavailable";});
 
 function connect(room, token) {
   $("authBox").hidden = true;

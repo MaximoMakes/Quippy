@@ -264,7 +264,7 @@ export class QuippyAudio {
 
   _targetMusicGain() {
     if (!this.enabled || this.muted || this.musicMuted) return 0;
-    return this._ducked ? this.musicGain * 0.28 : this.musicGain;
+    return this._ducked ? this.musicGain * 0.16 : this.musicGain;
   }
 
   _updateMusicGain() {

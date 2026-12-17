@@ -118,3 +118,7 @@ The default Docker/Railway deployment still works as before. For a dedicated CPU
 ### Narrator clarity
 
 All Pocket TTS speakers use conservative sampling (temperature 0.20, two decode steps), shorter token chunks, a small end-of-speech margin, and a one-retry waveform sanity check. Known game names and initialisms receive pronunciation aliases without changing displayed answers. Quipity's pitch processing is deliberately subtle. Administrators can tune QUIPPY_TTS_TEMPERATURE and QUIPPY_TTS_DECODE_STEPS. Waveform checks do not verify spoken words; real listening tests remain necessary.
+
+### Single-core Railway optimizations
+
+Standard developer-authored cues and reactions are shared by speaker across rooms and lazily saved under the database volume in standard_voice. The cache uses fixed slots, model/source/settings fingerprints and atomic writes, and never persists arbitrary player text. Ordinary game audio stays ephemeral. Use QUIPPY_STATIC_VOICE=0 to disable disk reuse or increment QUIPPY_VOICE_CACHE_REVISION to regenerate. The Docker image limits Torch, OpenMP, MKL, OpenBLAS, Rayon and FFmpeg to one thread and uses /data/huggingface for model downloads. Diagnostics report process RSS, lifetime-average CPU, queue sizes, RAM hits, render latency and persistent cue reuse. Existing recordings still take precedence. No audio files are generated during Docker build.

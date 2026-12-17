@@ -92,8 +92,18 @@ class VoiceCache:
         self.active: Key | None = None
         self.active_waiter: asyncio.Future | None = None
         self.bytes = 0
+        self.metrics = dict(hits=0, joined=0, misses=0, busy=0, rendered=0, failed=0, discarded=0, render_seconds=0.0)
         self.wake = asyncio.Event()
         self.task: asyncio.Task | None = None
+
+    def snapshot(self):
+        m=dict(self.metrics)
+        requests=m["hits"]+m["joined"]+m["misses"]+m["busy"]
+        m.update(pending=len(self.pending),urgent=len(self.urgent),active=self.active is not None,
+                 cache_bytes=self.bytes,cache_entries=len(self.cache),cache_limit=self.max_bytes,
+                 cache_hit_rate=round(m["hits"]/requests,3) if requests else None,
+                 mean_render_seconds=round(m["render_seconds"]/m["rendered"],3) if m["rendered"] else None)
+        return m
 
     def _remove(self, key: Key):
         item = self.cache.pop(key, None)
@@ -117,7 +127,10 @@ class VoiceCache:
                 if i < len(lines):
                     ordered.append((scope, lines[i]))
         ordered = list(dict.fromkeys(ordered))
-        self.desired = set(ordered)
+        desired = set(ordered)
+        if desired == self.desired and not self.pending and not any(t <= time.monotonic() for t in self.failed.values()) and not any(t <= time.monotonic() for t,_ in self.cache.values()):
+            return
+        self.desired = desired
         self._prune()
         self.pending = OrderedDict((k, None) for k in ordered if k not in self.cache
             and k not in self.consumed and k not in self.failed and k not in self.urgent
@@ -139,16 +152,21 @@ class VoiceCache:
         if item:
             if not reusable_scope(scope):
                 self.consumed.add(key)
+            self.metrics["hits"] += 1
             return item[1], "hit"
         if key == self.active:
+            self.metrics["joined"] += 1
             if self.active_waiter is None:
                 self.active_waiter = asyncio.get_running_loop().create_future()
             return await asyncio.shield(self.active_waiter), "joined"
         existing = self.urgent.get(key)
         if existing is not None:
+            self.metrics["joined"] += 1
             return await asyncio.shield(existing), "joined"
         if len(self.urgent) >= 16:
+            self.metrics["busy"] += 1
             return None, "busy"
+        self.metrics["misses"] += 1
         self.pending.pop(key, None)
         waiter = asyncio.get_running_loop().create_future()
         self.urgent[key] = waiter
@@ -168,11 +186,18 @@ class VoiceCache:
                 await self.wake.wait()
                 continue
             self.active, self.active_waiter = key, waiter
+            started=time.monotonic()
             try:
                 audio = await asyncio.to_thread(self.scoped_synth, key[0], key[1]) if self.scoped_synth else await asyncio.to_thread(self.synth, key[1])
             except Exception:
                 _LOG.exception("Narration pre-render failed")
                 audio = None
+            self.metrics["rendered"] += 1
+            self.metrics["render_seconds"] += time.monotonic()-started
+            if not audio:
+                self.metrics["failed"] += 1
+            elif key not in self.desired and self.active_waiter is None:
+                self.metrics["discarded"] += 1
             waiter = self.active_waiter
             self.active, self.active_waiter = None, None
             reusable = reusable_scope(key[0])
