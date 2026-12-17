@@ -49,7 +49,7 @@ class PlayerPromptGame(ClassicGame):
         if self.is_final_round():
             submitted = [self.written_prompts[p.id] for p in active if p.id in self.written_prompts]
             self.final_prompt = self.rng.choice(submitted or FALLBACK_PROMPTS)
-            self.final_entries = [FinalEntry(author=p.id) for p in active]
+            self.final_entries.extend(FinalEntry(author=p.id) for p in active)
             self.rng.shuffle(self.final_entries)
             self.final_voters.clear()
             self.final_aud_voters.clear()

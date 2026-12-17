@@ -168,17 +168,20 @@ def create_app(
         voice_cache.sync(plans)
 
     async def _tick_loop() -> None:
+        last_prompt_mode_timer = {}
         while True:
             await asyncio.sleep(0.25)
             for room in list(manager.rooms.values()):
                 prev_ver = getattr(room.game, "state_version", 0)
-                prior_secs = room.game.remaining_ms() // 1000 if room.game.mode_id == "player_prompts" else None
                 if isinstance(room.game, ClassicGame) and room.presentation_token not in room.sockets:
                     room.game.set_narration_enabled(False)
                 room.game.tick()
-                if getattr(room.game, "state_version", 0) != prev_ver or (
-                    prior_secs is not None and prior_secs != room.game.remaining_ms() // 1000
-                ):
+                timer_changed = False
+                if room.game.mode_id == "player_prompts":
+                    timer = (room.game.phase_serial, room.game.remaining_ms() // 1000)
+                    timer_changed = last_prompt_mode_timer.get(room.code) != timer
+                    last_prompt_mode_timer[room.code] = timer
+                if getattr(room.game, "state_version", 0) != prev_ver or timer_changed:
                     await manager.broadcast_room(room)
             refresh_voice_queue()
 

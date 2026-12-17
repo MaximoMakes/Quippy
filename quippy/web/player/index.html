@@ -266,7 +266,13 @@ async function join(asSpectator) {
 
 function connectSocket(roomCode, token) {
   sock = new QuippySocket(roomCode, token, {
-    onStatus: (st) => { $("connPill").textContent = st; },
+    onStatus: (st) => {
+      $("connPill").textContent = st;
+      if (st !== "connected") {
+        promptRequest = null;
+        $("sendPromptBtn").disabled = false;
+      }
+    },
     onState: (s) => renderState(s),
     onAck: (ack) => {
       if (ack.req_id === promptRequest) {

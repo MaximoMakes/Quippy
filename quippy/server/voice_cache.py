@@ -38,6 +38,10 @@ def reusable_scope(scope: tuple) -> bool:
 def future_lines(game) -> list[str]:
     """Only accepted answers, in the exact order and wording used by the TV."""
     phase = game.phase.value
+    if phase == "prompt_writing":
+        # Prepare submitted questions privately, before the assignments are made.
+        # The round scope stays stable when the selected matchups are populated.
+        return list(dict.fromkeys(speech_text(text) for text in getattr(game, "written_prompts", {}).values()))
     if phase not in ("introduction", "answering", "voting", "reveal", "final_answering", "final_voting"):
         return []
     lines = []
