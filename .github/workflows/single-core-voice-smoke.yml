@@ -1,0 +1,45 @@
+name: Live persistent voice cache smoke
+on:
+  push:
+    branches: ["test/single-core-voice-smoke"]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check actual Railway audio and cache reuse
+        run: |
+          python - <<'PY'
+          import io, json, urllib.request, time, wave, hashlib, array
+          url="https://quippy-production-d899f511.up.railway.app"
+          def diag():
+              with urllib.request.urlopen(url+"/api/diagnostics",timeout=20) as r:
+                  d=json.load(r)
+              return d
+          initial=diag()
+          print("Initial standard audio:",initial.get("standard_audio"),flush=True)
+          def speak(text):
+              req=urllib.request.Request(url+"/api/voice/speak",data=json.dumps({"text":text,"voice":"sidekick","cue":"intro"}).encode(),headers={"Content-Type":"application/json"})
+              started=time.monotonic()
+              with urllib.request.urlopen(req,timeout=100) as r:
+                  audio=r.read()
+                  assert r.headers.get_content_type()=="audio/wav",audio[:300]
+              elapsed=time.monotonic()-started
+              with wave.open(io.BytesIO(audio),"rb") as w:
+                  assert w.getnchannels()==1 and w.getsampwidth()==2
+                  duration=w.getnframes()/w.getframerate()
+                  samples=array.array("h",w.readframes(w.getnframes()))
+                  assert duration>.16 and max(abs(s) for s in samples)>100
+              print(f"{elapsed:.3f}s request, {duration:.3f}s WAV, {len(audio)} bytes, sha256={hashlib.sha256(audio).hexdigest()}",flush=True)
+              return audio
+          text="New round. New opportunities to make questionable choices. Let's get into it."
+          a=speak(text)
+          b=speak(text)
+          assert a==b, "Standard cue did not reuse identical bytes"
+          after=diag()
+          print("Final standard audio:",after.get("standard_audio"),flush=True)
+          assert after["standard_audio"]["disk_hits"]>initial["standard_audio"]["disk_hits"]
+          print("Persistent cue reuse verified",flush=True)
+          PY
