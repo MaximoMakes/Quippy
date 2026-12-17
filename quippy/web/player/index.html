@@ -25,6 +25,10 @@
   .avatar-preview img { width:100%; height:100%; object-fit:cover; }
   .avatar-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
   .avatar-actions button { padding:8px 14px; font-size:0.85rem; }
+  .credit-row { display:grid; grid-template-columns:minmax(0,1fr) 44px 26px 44px; align-items:center; gap:8px; padding:12px; border:2px solid var(--card-border); border-radius:16px; background:var(--card); text-align:left; overflow-wrap:anywhere; }
+  .credit-row.picked { border-color:var(--mint); }
+  .credit-row button { padding:10px 0; }
+  .credit-count { text-align:center; font-size:1.2rem; font-weight:900; }
 </style>
 </head>
 <body>
@@ -58,7 +62,7 @@
   <div id="hostLobbyControls" class="card" hidden>
     <div style="display:flex;gap:8px;justify-content:center;align-items:center;margin-bottom:10px">
       <button id="roundsDown" class="quiet" type="button">−</button>
-      <span id="roundsVal" style="font-weight:900;min-width:6ch">2 Rounds</span>
+      <span id="roundsVal" style="font-weight:900;min-width:6ch">3 Rounds</span>
       <button id="roundsUp" class="quiet" type="button">+</button>
     </div>
     <button id="startBtn" type="button" style="width:100%">Start Game</button>
@@ -91,6 +95,7 @@
 <main id="screen-finalVote" class="screen" hidden>
   <div class="status-line"><span class="pill accent">FINAL VOTE</span><span id="finalTimer"></span></div>
   <h2 id="finalPrompt" style="margin:0"></h2>
+  <p id="finalCredits" aria-live="polite" style="margin:0;font-weight:800"></p>
   <div id="finalOptions" style="display:flex;flex-direction:column;gap:8px"></div>
   <button id="finalSubmitBtn" type="button" disabled>Cast Vote</button>
   <button id="finalAbstainBtn" class="quiet" type="button">Abstain</button>
@@ -124,6 +129,7 @@ let sock = null;
 let curState = null;
 let selectedFinal = [];
 let maxFinalPicks = 1;
+let finalBallotKey = "";
 
 function show(name) {
   for (const el of document.querySelectorAll("main.screen")) {
@@ -226,7 +232,7 @@ function renderState(s) {
     show("waiting");
     $("whoPill").textContent = s.name;
     $("hostLobbyControls").hidden = !s.host;
-    $("roundsVal").textContent = `${s.rounds || 2} Rounds`;
+    $("roundsVal").textContent = `${s.rounds || 3} Rounds`;
 
     const prev = $("myAvatarPreview");
     prev.style.background = s.color || "var(--mint)";
@@ -247,7 +253,7 @@ function renderState(s) {
   }
   if (s.screen === "answer") {
     show("answer");
-    $("ansTag").textContent = s.finalRound ? "LAST LASH" : `ROUND ${s.roundNum}`;
+    $("ansTag").textContent = s.finalRound ? "LAST LASH" : `ROUND ${s.roundNum} · PROMPT ${s.promptNumber || 1}/${s.promptTotal || 2}`;
     $("ansTimer").textContent = `${s.secs}s`;
     $("promptText").textContent = s.prompt || "";
     const isDoodle = s.mode === "doodle_duel";
@@ -273,27 +279,54 @@ function renderState(s) {
     $("finalTimer").textContent = `${s.secs}s`;
     $("finalPrompt").textContent = s.prompt || "";
     maxFinalPicks = s.maxPicks || 1;
-    selectedFinal = [];
-    $("finalSubmitBtn").disabled = true;
-    const box = $("finalOptions");
-    box.innerHTML = "";
-    for (const opt of s.options || []) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "choice-btn";
-      btn.textContent = opt.text;
-      btn.onclick = () => {
-        const i = selectedFinal.indexOf(opt.idx);
-        if (i >= 0) selectedFinal.splice(i, 1);
-        else {
-          if (selectedFinal.length >= maxFinalPicks) selectedFinal.shift();
-          selectedFinal.push(opt.idx);
-        }
-        [...box.children].forEach((c, idx) => c.classList.toggle("picked", selectedFinal.includes((s.options || [])[idx].idx)));
-        $("finalSubmitBtn").disabled = selectedFinal.length === 0;
-      };
-      box.appendChild(btn);
+    const key = JSON.stringify([s.room, s.roundNum, s.n, s.options]);
+    if (key !== finalBallotKey) {
+      finalBallotKey = key;
+      selectedFinal = [];
     }
+    const box = $("finalOptions");
+    const refreshBallot = () => {
+      $("finalCredits").textContent = `${maxFinalPicks - selectedFinal.length} of ${maxFinalPicks} votes left · stack or spread your votes`;
+      $("finalSubmitBtn").disabled = selectedFinal.length === 0;
+      for (const row of box.children) {
+        const count = selectedFinal.filter(idx => idx === Number(row.dataset.idx)).length;
+        row.querySelector(".credit-count").textContent = count;
+        row.querySelector(".minus-credit").disabled = count === 0;
+        row.querySelector(".plus-credit").disabled = selectedFinal.length >= maxFinalPicks;
+        row.classList.toggle("picked", count > 0);
+      }
+    };
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.innerHTML = "";
+      for (const opt of s.options || []) {
+        const row = document.createElement("div");
+        row.className = "credit-row";
+        row.dataset.idx = opt.idx;
+        const label = document.createElement("strong");
+        label.textContent = opt.text;
+        const minus = document.createElement("button");
+        minus.type = "button"; minus.className = "minus-credit quiet"; minus.textContent = "−";
+        minus.setAttribute("aria-label", "Remove vote");
+        minus.onclick = () => {
+          const i = selectedFinal.indexOf(opt.idx);
+          if (i >= 0) selectedFinal.splice(i, 1);
+          refreshBallot();
+        };
+        const count = document.createElement("span");
+        count.className = "credit-count";
+        const plus = document.createElement("button");
+        plus.type = "button"; plus.className = "plus-credit"; plus.textContent = "+";
+        plus.setAttribute("aria-label", "Add vote");
+        plus.onclick = () => {
+          if (selectedFinal.length < maxFinalPicks) { selectedFinal.push(opt.idx); haptic(); }
+          refreshBallot();
+        };
+        row.append(label, minus, count, plus);
+        box.appendChild(row);
+      }
+    }
+    refreshBallot();
     return;
   }
   if (s.screen === "modeVote") {
@@ -345,8 +378,8 @@ $("clearAvatarBtn").onclick = () => {
 
 $("joinBtn").onclick = () => join(false);
 $("specBtn").onclick = () => join(true);
-$("roundsDown").onclick = () => sock && sock.send("configure", { total_rounds: Math.max(1, (curState?.rounds || 2) - 1) });
-$("roundsUp").onclick = () => sock && sock.send("configure", { total_rounds: Math.min(10, (curState?.rounds || 2) + 1) });
+$("roundsDown").onclick = () => sock && sock.send("configure", { total_rounds: Math.max(1, (curState?.rounds || 3) - 1) });
+$("roundsUp").onclick = () => sock && sock.send("configure", { total_rounds: Math.min(10, (curState?.rounds || 3) + 1) });
 $("startBtn").onclick = () => { haptic(); sock && sock.send("start", {}); };
 
 $("answerInput").oninput = () => {

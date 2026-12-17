@@ -92,3 +92,7 @@ docker run -p 8080:8080 -e PORT=8080 -v quippy_data:/data quippy:5.5
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## Classic game rhythm
+
+The default is three rounds: two head-to-head rounds with two prompts per player, then a shared final prompt. Round one distributes a 1,000-point matchup pool by player vote share; round two doubles it. Winners receive a bonus and unanimous eligible-player votes with audience agreement earn a larger bonus. Audience favorites keep Quippy's separate bonus. The finale grants three stackable vote credits per player (one per spectator), worth 300 points each. Hosts may still choose a custom round count. This is Quippy's interpretation of the original party-game format, not an exact scoring clone.

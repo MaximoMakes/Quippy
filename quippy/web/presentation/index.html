@@ -35,6 +35,29 @@
   .score-row.top { border-color:var(--accent); color:var(--accent); }
   .subtitle-bar { min-height:28px; text-align:center; font-size:1rem; color:var(--mint); font-weight:700; }
   .big-timer { font-size:2rem; font-weight:900; color:var(--accent); min-width:3ch; text-align:right; }
+  body { background: radial-gradient(ellipse at 50% 15%, #613c91 0%, transparent 55%), repeating-linear-gradient(135deg, #1d1240 0 26px, #24164a 26px 52px); }
+  .brand { font-size:clamp(1.7rem,3vw,2.8rem); transform:rotate(-3deg); text-shadow:3px 4px 0 #130923; }
+  .prompt-title { font-size:clamp(1.8rem,4.1vw,3.5rem); text-wrap:balance; }
+  .ans-card { position:relative; min-height:clamp(155px,25vh,270px); border:4px solid #17102d; box-shadow:0 7px 0 #0e081d; color:#17102d; font-weight:900; }
+  .ans-card.side-a { background:#ffd46d; }
+  .ans-card.side-b { background:#8be4dc; }
+  .ans-card.winner { border-color:#fff; box-shadow:0 0 0 5px #fff4,0 10px 0 #0e081d; }
+  .ans-card .author-row { color:#17102d !important; font-weight:800; }
+  .answer-label { position:absolute; top:-12px; left:12px; background:#17102d; color:white; border-radius:10px; padding:3px 12px; font-size:1rem; }
+  .vs-badge { background:#17102d; border:2px solid var(--accent); border-radius:50%; padding:12px; }
+  .round-splash h1 { font-size:clamp(3rem,11vw,8rem); margin:12px 0; line-height:1; color:var(--accent); text-shadow:5px 7px 0 #170c34; }
+  .round-splash p { font-size:clamp(1.2rem,3vw,2rem); font-weight:800; }
+  .vote-reveal { width:min(94%,750px); }
+  .vote-percent { display:flex; justify-content:space-between; font-size:clamp(1.6rem,3vw,2.6rem); font-weight:900; }
+  .vote-split { display:flex; height:24px; overflow:hidden; border-radius:14px; background:#30244b; border:3px solid #17102d; }
+  .vote-split div:first-child { background:#ffd46d; }
+  .vote-split div:last-child { background:#8be4dc; }
+  .result-stamp { border:3px solid var(--accent); padding:7px 22px; border-radius:10px; color:var(--accent); font-size:clamp(1.2rem,3vw,2.4rem); font-weight:900; transform:rotate(-3deg); }
+  .result-stamp.sweep { color:#17102d; background:var(--accent); animation:stamp-in .45s cubic-bezier(.2,.8,.2,1.2) both; }
+  @keyframes stamp-in { from { opacity:0; transform:scale(1.7) rotate(8deg); } to { opacity:1; transform:scale(1) rotate(-3deg); } }
+  .score-meter { flex:1; margin:0 16px; height:12px; background:#ffffff16; border-radius:10px; overflow:hidden; }
+  .score-meter i { display:block; background:var(--mint); height:100%; }
+  [data-contrast="high"] .ans-card { background:#fff; color:#000; border-color:#000; }
 </style>
 </head>
 <body>
@@ -80,6 +103,7 @@ const audio = new QuippyAudio({ onSubtitle: (txt) => { $("subtitleBar").textCont
 let playerPage = 0;
 let lastNarratedKey = "";
 let lastState = null;
+let lastStageKey = "";
 
 function enableAudioUI() {
   if (!audio.enabled) {
@@ -257,6 +281,12 @@ function render(s, joinUrl) {
 
   const stage = $("stage");
   const players = s.players || [];
+  // Timer-only snapshots must not restart every entrance animation or rebuild the DOM.
+  const { secs, totalSecs, state_version, ...stageState } = s;
+  const stageKey = JSON.stringify([stageState, playerPage, joinUrl]);
+  if (stageKey === lastStageKey) return;
+  lastStageKey = stageKey;
+  document.body.dataset.phase = s.phase;
 
   if (s.phase === "lobby") {
     const pageSize = 12;
@@ -291,7 +321,7 @@ function render(s, joinUrl) {
   }
 
   if (s.phase === "introduction") {
-    stage.innerHTML = `<div class="anim-pop"><h1 class="prompt-title">Round ${s.roundNum}</h1><p style="font-size:1.4rem;color:var(--mint)">${s.isFinalRound ? "THE LAST LASH — Double Points!" : "Get ready to write!"}</p></div>`;
+    stage.innerHTML = `<div class="round-splash anim-pop"><div class="pill accent">${s.isFinalRound ? "THE LAST LASH" : "COMEDY SHOWDOWN"}</div><h1>ROUND ${s.roundNum}</h1><p>${s.isFinalRound ? "One prompt. Three votes. Triple points." : s.roundNum === 2 ? "Double points. Double the pressure." : "Two prompts. Make them count!"}</p></div>`;
     return;
   }
 
@@ -314,17 +344,24 @@ function render(s, joinUrl) {
         <div class="pill">Matchup ${m.index} of ${m.total}</div>
         <h1 class="prompt-title">${esc(m.prompt)}</h1>
         <div class="vs-grid">
-          <div class="ans-card ${winA ? "winner" : ""}">
+          <div class="ans-card side-a ${winA ? "winner" : ""}"><span class="answer-label">A</span>
             <div>${esc(m.a)}</div>
             ${isRev ? `<div class="author-row" style="font-size:1rem;color:var(--accent)">${avatarHtml(m.authorA, m.authorColorA, m.authorAvatarA, 34)}<span>${esc(m.authorA)} • ${m.votesA} votes (+${m.pointsA})</span></div>` : ""}
           </div>
           <div class="vs-badge">VS</div>
-          <div class="ans-card ${winB ? "winner" : ""}">
+          <div class="ans-card side-b ${winB ? "winner" : ""}"><span class="answer-label">B</span>
             <div>${esc(m.b)}</div>
             ${isRev ? `<div class="author-row" style="font-size:1rem;color:var(--accent)">${avatarHtml(m.authorB, m.authorColorB, m.authorAvatarB, 34)}<span>${esc(m.authorB)} • ${m.votesB} votes (+${m.pointsB})</span></div>` : ""}
           </div>
         </div>
-        ${isRev && m.landslide ? `<div class="pill accent" style="font-size:1.2rem">LANDSLIDE VICTORY!</div>` : ""}
+        ${isRev ? (() => {
+          const total = m.votesA + m.votesB;
+          const a = total ? Math.round(100 * m.votesA / total) : 0;
+          const b = total ? 100 - a : 0;
+          return `<div class="vote-reveal"><div class="vote-percent"><span>${a}%</span><span>${b}%</span></div><div class="vote-split"><div style="width:${a}%"></div><div style="width:${b}%"></div></div></div>
+            <div class="result-stamp ${m.landslide ? "sweep" : ""}">${m.landslide ? "CLEAN SWEEP!" : winA ? "A TAKES IT!" : winB ? "B TAKES IT!" : "IT'S A TIE!"}</div>
+            ${m.audWinner ? `<div class="pill mint">AUDIENCE PICK: ${esc(m.audWinner)}</div>` : ""}`;
+        })() : ""}
         ${!isRev ? `<div class="pill mint">${m.votesSubmitted} OF ${m.eligibleVoters} VOTES SUBMITTED</div>` : ""}
       </div>`;
     return;
@@ -334,7 +371,7 @@ function render(s, joinUrl) {
     const entries = s.finalEntries || [];
     stage.innerHTML = `
       <div class="matchup-wrap anim-pop">
-        <div class="pill accent">THE LAST LASH</div>
+        <div class="pill accent">THE LAST LASH · TRIPLE POINTS</div>
         <h1 class="prompt-title">${esc(s.finalPrompt)}</h1>
         <div class="scoreboard">
           ${entries.map((e) => `
@@ -367,13 +404,14 @@ function render(s, joinUrl) {
   if (s.phase === "scoreboard" || s.phase === "winner_celebration") {
     const sorted = [...players].sort((a, b) => b.score - a.score);
     const awards = s.awards || [];
+    const best = sorted[0]?.score || 0;
     stage.innerHTML = `
       <div class="scoreboard anim-pop">
         <h1 class="prompt-title">${s.phase === "winner_celebration" ? "FINAL PODIUM" : "SCOREBOARD"}</h1>
         ${sorted.map((p, i) => `
           <div class="score-row ${i === 0 ? "top" : ""}">
             <span class="author-row">${avatarHtml(p.name, p.color, p.customAvatar, 38)}<span>#${i + 1} ${esc(p.name)}</span></span>
-            <span>${p.score} pts</span>
+            <span class="score-meter" aria-hidden="true"><i style="width:${best > 0 ? Math.round(100*p.score/best) : 0}%"></i></span><span>${p.score.toLocaleString()} pts</span>
           </div>
         `).join("")}
         ${awards.length ? `<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:10px">

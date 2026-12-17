@@ -84,7 +84,7 @@ class FinalEntry:
     author: PlayerId
     answer: str | None = None
     hidden: bool = False
-    votes: set[PlayerId] = field(default_factory=set)
+    votes: list[PlayerId] = field(default_factory=list)  # Three vote credits may stack.
     aud_votes: set[SpectatorId] = field(default_factory=set)
     aud_favorite: bool = False
     points_earned: int = 0
@@ -109,7 +109,7 @@ class QuipRecord:
 
 @dataclass
 class ClassicSettings:
-    total_rounds: int = 2
+    total_rounds: int = 3
     timer_mode: int = 1  # 0=Short, 1=Normal, 2=Relaxed
     max_answer_length: int = 120
     anonymous_results: bool = False
@@ -461,20 +461,27 @@ class ClassicGame(GameMode):
             return
         m.scored = True
 
-        pts = self.points_per_vote()
+        multiplier = min(max(1, self.round_num), 3)
         va = len(m.votes_a)
         vb = len(m.votes_b)
-        earn_a = pts * va
-        earn_b = pts * vb
-        bonus_a = 0
-        bonus_b = 0
+        total = va + vb
+        pool = 1000 * multiplier
+        # A fixed matchup pool avoids giving larger rooms more scoring power.
+        earn_a = (pool * va + total // 2) // total if total else 0
+        earn_b = pool - earn_a if total else 0
+        bonus_a = 100 * multiplier if va > vb else 0
+        bonus_b = 100 * multiplier if vb > va else 0
 
-        if va + vb >= 2 and (va == 0 or vb == 0):
-            m.landslide = True
-            if va > 0:
-                bonus_a += self.landslide_bonus()
-            else:
-                bonus_b += self.landslide_bonus()
+        aud_a, aud_b = len(m.aud_votes_a), len(m.aud_votes_b)
+        eligible = {p.id for p in self.connected_players() if p.id not in (m.player_a, m.player_b)}
+        if eligible and (eligible <= m.votes_a or eligible <= m.votes_b):
+            sweep_a = eligible <= m.votes_a and vb == 0 and (aud_a + aud_b == 0 or aud_a > aud_b)
+            sweep_b = eligible <= m.votes_b and va == 0 and (aud_a + aud_b == 0 or aud_b > aud_a)
+            m.landslide = sweep_a or sweep_b
+            if sweep_a:
+                bonus_a = 250 * multiplier
+            elif sweep_b:
+                bonus_b = 250 * multiplier
 
         if len(m.aud_votes_a) > len(m.aud_votes_b):
             m.aud_winner = "A"
@@ -534,7 +541,8 @@ class ClassicGame(GameMode):
         if not self.final_entries:
             self._finish_game()
             return
-        pts = self.points_per_vote()
+        # Triple the round-one vote value for the shared finale.
+        pts = 300
 
         best_aud = 0
         best_aud_count = 0
@@ -1072,28 +1080,17 @@ class ClassicGame(GameMode):
 
         abstain = bool(payload.get("abstain", False))
         picks = payload.get("picks", [])
-        eligible = sum(1 for fe in self.final_entries if fe.author != p.id)
-        max_picks = 2 if eligible >= 3 else 1
-
         if not abstain:
-            if not isinstance(picks, list) or not picks:
-                return CommandResult(False, "Select at least one answer or abstain.", "INVALID_PICK")
-            used: set[int] = set()
+            if not isinstance(picks, list) or not 1 <= len(picks) <= 3:
+                return CommandResult(False, "Distribute up to three vote credits or abstain.", "INVALID_PICK")
+            # Validate the entire ballot before applying any credit.
             for raw_idx in picks:
-                if len(used) >= max_picks:
-                    break
-                if not isinstance(raw_idx, int) or not (0 <= raw_idx < len(self.final_entries)):
+                if type(raw_idx) is not int or not (0 <= raw_idx < len(self.final_entries)):
                     return CommandResult(False, "Invalid final vote index.", "INVALID_PICK")
-                if raw_idx in used:
-                    continue
-                fe = self.final_entries[raw_idx]
-                if fe.author == p.id:
+                if self.final_entries[raw_idx].author == p.id:
                     return CommandResult(False, "Cannot vote for your own answer.", "SELF_VOTE_FORBIDDEN")
-                used.add(raw_idx)
-            if not used:
-                return CommandResult(False, "No valid picks selected.", "INVALID_PICK")
-            for idx in used:
-                self.final_entries[idx].votes.add(p.id)
+            for idx in picks:
+                self.final_entries[idx].votes.append(p.id)
 
         self.final_voters.add(p.id)
         self._bump()
@@ -1187,6 +1184,12 @@ class ClassicGame(GameMode):
                 m = self._next_unanswered(p.id)
                 out["prompt"] = m.prompt if m else ""
                 out["finalRound"] = False
+                assigned = [match for match in self.matchups if p.id in (match.player_a, match.player_b)]
+                out["promptTotal"] = len(assigned)
+                out["promptNumber"] = 1 + sum(
+                    (match.ans_a if match.player_a == p.id else match.ans_b) is not None
+                    for match in assigned
+                )
         elif screen == "vote" and 0 <= self.current_matchup_idx < len(self.matchups):
             m = self.matchups[self.current_matchup_idx]
             a_txt, b_txt = m.display_answers()
@@ -1202,7 +1205,7 @@ class ClassicGame(GameMode):
                 opts.append({"idx": idx, "text": "[removed]" if fe.hidden else (fe.answer or "")})
             out["prompt"] = self.final_prompt
             out["options"] = opts
-            out["maxPicks"] = 2 if len(opts) >= 3 else 1
+            out["maxPicks"] = 3 if opts else 0
             out["n"] = self.matchup_serial
         elif screen == "hold":
             out["note"] = self._hold_note_player(p)
