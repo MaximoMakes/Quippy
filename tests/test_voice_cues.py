@@ -187,12 +187,12 @@ class TestVoiceCues(unittest.TestCase):
             class _FakeTTSModel:
                 sample_rate = 24000
                 @classmethod
-                def load_model(cls):
+                def load_model(cls, **kwargs):
                     return cls()
                 def get_state_for_audio_prompt(self, path):
                     return {"loaded_from": path}
-                def generate_audio(self, state, text):
-                    return _FakeTensor([0.0, 0.25, -0.25, 0.5, -0.5])
+                def generate_audio(self, state, text, **kwargs):
+                    return _FakeTensor([0.0, 0.25, -0.25, 0.5, -0.5] * 4800)
 
             fake_mod = types.ModuleType("pocket_tts")
             fake_mod.TTSModel = _FakeTTSModel

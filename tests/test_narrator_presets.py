@@ -15,11 +15,11 @@ class TestNarratorPresets(unittest.TestCase):
             def get_state_for_audio_prompt(self, prompt):
                 self.calls.append(prompt)
                 return prompt
-            def generate_audio(self, state, text):
+            def generate_audio(self, state, text, **kwargs):
                 self.asserted = state
-                return [0.1, -0.1, 0.2]
+                return [0.1, -0.1, 0.2] * 8000
         model = Model()
-        fake = types.SimpleNamespace(TTSModel=types.SimpleNamespace(load_model=lambda: model))
+        fake = types.SimpleNamespace(TTSModel=types.SimpleNamespace(load_model=lambda **kwargs: model))
         with patch.dict(sys.modules, {"pocket_tts": fake}), patch.dict(provider._POCKET_CACHE, {"model": None, "state_path": None, "voice_state": None, "preset_states": {}}):
             self.assertTrue(provider.synthesize_speech("first", voice="gamer")[0].startswith(b"RIFF"))
             self.assertTrue(provider.synthesize_speech("second", voice="gamer")[0].startswith(b"RIFF"))

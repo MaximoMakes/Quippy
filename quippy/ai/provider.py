@@ -6,6 +6,9 @@ import array
 import io
 import json
 import logging
+import math
+import re
+import unicodedata
 import importlib.util
 import os
 import random
@@ -136,7 +139,7 @@ def _pcm_to_wav_bytes(samples: Any, sample_rate: int = 24000) -> bytes:
 
 
 def _shape_quipity(wav_bytes: bytes) -> bytes:
-    """Bright, playful fictional announcer: pitch up two semitones, near-original pace.
+    """Gentle pitch lift with slower delivery to preserve articulation.
 
     Use a stock speaker, with no source-song audio in the pipeline. Fail open
     on platforms without FFmpeg. All processing is in memory before caching.
@@ -146,12 +149,12 @@ def _shape_quipity(wav_bytes: bytes) -> bytes:
             sr = source.getframerate()
             if source.getnframes() < sr // 10:
                 return wav_bytes
-        ratio = 2 ** (2 / 12)
+        ratio = 2 ** (0.5 / 12)
         shifted = round(sr * ratio)
-        tempo = 1.025 * sr / shifted
+        tempo = 0.96 * sr / shifted
         filters = (
             f"asetrate={shifted},aresample={sr},atempo={tempo:.8f},"
-            "equalizer=f=3200:t=q:w=0.9:g=1.8,alimiter=limit=0.94:level=0"
+            "equalizer=f=3200:t=q:w=0.9:g=1.0,alimiter=limit=0.94:level=0"
         )
         result = subprocess.run(
             ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
@@ -174,6 +177,55 @@ def _shape_quipity(wav_bytes: bytes) -> bytes:
         return wav_bytes
 
 
+def prepare_spoken_text(text: str) -> str:
+    """Improve pronunciation without rewriting player jokes or screen text."""
+    text = unicodedata.normalize("NFKC", text)
+    text = text.translate(str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "—": ", ", "–": ", ", "…": ". "}))
+    text = re.sub(r"_+", " blank ", text)
+    # Pronunciation aliases apply only to well-known game/technical terms.
+    aliases = {"Quippy": "Kwippy", "Quipity": "Kwipity", "QNN": "Q N N",
+               "AI": "A I", "CPU": "C P U", "GPU": "G P U", "QR": "Q R",
+               "LOL": "L O L"}
+    text = re.sub(r"\b(?:" + "|".join(aliases) + r")\b", lambda m: aliases[m.group()], text)
+    text = re.sub(r"\bOption ([AB]):", r"Option \1. ", text)
+    text = re.sub(r"\s+\|\s+", ". ", text)
+    text = re.sub(r"([!?.,])\1{2,}", r"\1", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if text and text[-1].isalnum():
+        text += "."
+    return text
+
+
+def _speech_temperature() -> float:
+    try:
+        v = float(os.environ.get("QUIPPY_TTS_TEMPERATURE", "0.20"))
+        return v if math.isfinite(v) and .01 <= v <= .7 else .20
+    except ValueError:
+        return .20
+
+
+def _speech_steps() -> int:
+    try:
+        return max(1,min(4,int(os.environ.get("QUIPPY_TTS_DECODE_STEPS","2"))))
+    except ValueError:
+        return 2
+
+
+def _plausible_speech(wav: bytes, text: str) -> bool:
+    """Cheap waveform guard; cannot establish pronunciation accuracy."""
+    try:
+        with wave.open(io.BytesIO(wav), "rb") as source:
+            duration=source.getnframes()/source.getframerate()
+            raw=source.readframes(source.getnframes())
+        limit=max(3.5,len(text)/5+1.5,len(text.split())*1.1+1.5)
+        if not .16<=duration<=limit:
+            return False
+        pcm=array.array("h",raw)
+        return bool(pcm) and max(abs(x) for x in pcm)>=100
+    except (wave.Error,EOFError,ValueError,ZeroDivisionError):
+        return False
+
+
 def synthesize_pocket_tts(
     text: str,
     voice_state_path: Path | None = None,
@@ -181,7 +233,7 @@ def synthesize_pocket_tts(
     voice: str = "custom",
 ) -> tuple[bytes, str] | None:
     """Synthesize with the custom voice or an allowlisted stock speaker."""
-    clean = text.strip()[:500]
+    clean = prepare_spoken_text(text.strip()[:500])
     if not clean:
         return None
     preset = NARRATOR_PRESETS.get(voice)
@@ -207,7 +259,7 @@ def synthesize_pocket_tts(
                 if threads.isdigit() and 1 <= int(threads) <= 32:
                     import torch
                     torch.set_num_threads(int(threads))
-                model = TTSModel.load_model()
+                model = TTSModel.load_model(temp=_speech_temperature(), sampler_decode_steps=_speech_steps())
                 _POCKET_CACHE["model"] = model
                 _POCKET_CACHE["preset_states"] = {}
                 _POCKET_CACHE["state_path"] = None
@@ -224,9 +276,22 @@ def synthesize_pocket_tts(
                     _POCKET_CACHE["voice_state"] = model.get_state_for_audio_prompt(resolved_str)
                     _POCKET_CACHE["state_path"] = state_key
                 voice_state = _POCKET_CACHE["voice_state"]
-            audio = model.generate_audio(voice_state, clean)
             sr = getattr(model, "sample_rate", 24000)
-        wav_bytes = _pcm_to_wav_bytes(audio, sample_rate=sr)
+            temperature = _speech_temperature()
+            wav_bytes = None
+            try:
+                for attempt in range(2):
+                    model.temp = temperature if attempt == 0 else min(temperature,.12)
+                    audio = model.generate_audio(voice_state, clean, max_tokens=35, frames_after_eos=3, copy_state=True)
+                    candidate = _pcm_to_wav_bytes(audio, sample_rate=sr)
+                    if _plausible_speech(candidate, clean):
+                        wav_bytes = candidate
+                        break
+                    _LOG.warning("Narrator %s produced abnormal audio (attempt %d)",voice,attempt+1)
+            finally:
+                model.temp = temperature
+        if wav_bytes is None:
+            return None
         if voice == "quipity":
             wav_bytes = _shape_quipity(wav_bytes)
         return wav_bytes, "audio/wav"

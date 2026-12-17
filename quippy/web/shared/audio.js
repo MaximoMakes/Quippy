@@ -680,7 +680,9 @@ export class QuippyAudio {
     this.enable();
     this.cancelSpeech();
     await this.playNarratorCue("lobby");
-    await this.speakText("Question: What is your dog thinking about? Option A: Three raccoons in a trench coat.");
+    await this.speakText("Question: What is your dog thinking about?");
+    await this.speakText("Option A: Three raccoons in a trench coat.");
+    await this.speakText("Option B: A suspiciously sophisticated refrigerator.");
   }
 
   playTone(freq = 520, dur = 0.12, type = "sine", vol = 0.2) {
