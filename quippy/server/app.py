@@ -18,8 +18,9 @@ from pydantic import BaseModel
 from quippy.content.manager import ContentManager
 from quippy.core.modifiers import MODIFIERS
 from quippy.core.types import PlayerId, Role, SpectatorId
-from quippy.ai.provider import LocalVoiceTTSConfig, synthesize_speech
+from quippy.ai.provider import LocalVoiceTTSConfig, is_pocket_tts_ready, synthesize_speech
 from quippy.storage.db import QuippyStorage
+from quippy.paths import package_dir, runtime_root, prepare_packs
 from .auth import RateLimiter
 from .qr import qr_svg
 from .rooms import RoomManager
@@ -107,9 +108,9 @@ def create_app(
     bind_host: str = "0.0.0.0",
     enable_storage: bool = True,
 ) -> FastAPI:
-    pkg_dir = Path(__file__).resolve().parent.parent
-    root_dir = base_dir or pkg_dir.parent
-    packs_dir = root_dir / "packs"
+    pkg_dir = package_dir()
+    root_dir = Path(base_dir).resolve() if base_dir is not None else runtime_root()
+    packs_dir = prepare_packs(root_dir, seed=base_dir is None)
     web_dir = pkg_dir / "web"
     env_db = os.environ.get("QUIPPY_DB_PATH", "").strip()
     db_path = Path(env_db) if env_db else (root_dir / "data" / "quippy.db")
@@ -264,7 +265,8 @@ def create_app(
                 cues_info[cue] = {"exists": False, "url": None, "mime": None, "size": 0}
         return {
             "cues": cues_info,
-            "tts_configured": LocalVoiceTTSConfig.from_env().is_configured,
+            "tts_configured": LocalVoiceTTSConfig.from_env().is_configured or is_pocket_tts_ready(base_dir=base_dir),
+            "pocket_tts_ready": is_pocket_tts_ready(base_dir=base_dir),
         }
 
     @app.post("/api/voice/cues/{cue}")
@@ -340,7 +342,7 @@ def create_app(
     @app.post("/api/voice/speak")
     async def speak_voice(req: SpeakReq) -> Response:
         cfg = LocalVoiceTTSConfig.from_env()
-        synth = synthesize_speech(req.text, base_dir=base_dir, config=cfg)
+        synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg)
         if synth is not None:
             audio_bytes, ctype = synth
             return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store"})

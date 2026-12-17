@@ -32,7 +32,7 @@ class TestVoiceCues(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         (root / "packs").mkdir()
-        src_pack = Path(__file__).resolve().parent.parent / "packs" / "classic_comedy.json"
+        src_pack = Path(__file__).resolve().parent.parent / "quippy" / "packs" / "classic_comedy.json"
         (root / "packs" / "classic_comedy.json").write_text(src_pack.read_text(), encoding="utf-8")
         self.app = create_app(base_dir=root, port=8080, enable_storage=True)
         self.client = TestClient(self.app)
@@ -215,6 +215,23 @@ class TestVoiceCues(unittest.TestCase):
                 os.environ["QUIPPY_TTS_URL"] = old_url
 
 
+
+    def test_reference_recording_preferred_and_explicit_state_respected(self) -> None:
+        from unittest.mock import patch
+        from quippy.ai import provider
+        root = Path(self.tmp.name)
+        folder = root / "quippy" / "assets" / "default_voice_cues"
+        folder.mkdir(parents=True)
+        reference = folder / "reference_voice.wav"
+        state = folder / "my_voice.safetensors"
+        reference.write_bytes(b"reference")
+        state.write_bytes(b"state")
+        with patch.dict(os.environ, {"QUIPPY_VOICE_STATE_PATH": "", "QUIPPY_VOICE_REFERENCE_PATH": ""}):
+            self.assertEqual(provider.resolve_voice_prompt_path(root), reference)
+            with patch.dict(os.environ, {"QUIPPY_VOICE_STATE_PATH": str(state)}):
+                self.assertEqual(provider.resolve_voice_prompt_path(root), state)
+            with patch.dict(os.environ, {"QUIPPY_VOICE_REFERENCE_PATH": str(root / "missing.wav")}):
+                self.assertIsNone(provider.resolve_voice_prompt_path(root))
 
     def test_bundled_my_voice_safetensors_auto_discovered(self) -> None:
         from quippy.ai import provider

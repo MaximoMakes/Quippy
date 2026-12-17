@@ -25,7 +25,7 @@ class TestServerNetworking(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         (root / "packs").mkdir()
-        src_pack = Path(__file__).resolve().parent.parent / "packs" / "classic_comedy.json"
+        src_pack = Path(__file__).resolve().parent.parent / "quippy" / "packs" / "classic_comedy.json"
         (root / "packs" / "classic_comedy.json").write_text(src_pack.read_text(), encoding="utf-8")
         self.app = create_app(base_dir=root, port=8080, enable_storage=True)
         self.client = TestClient(self.app)

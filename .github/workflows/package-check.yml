@@ -1,0 +1,29 @@
+name: Quippy package and runtime tests
+on:
+  push:
+    branches: [main, "fix/**"]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python -m pip install -r requirements.txt httpx build
+      - run: python -m unittest discover -s tests -v
+      - run: python -m build --wheel
+      - name: Verify installed package outside checkout
+        run: |
+          python -m pip install dist/*.whl
+          cd "$(mktemp -d)"
+          python -m quippy.cli --diagnostics
+          python -c 'from quippy.paths import package_dir; p=package_dir(); assert (p/"web/host/index.html").is_file(); assert (p/"assets/default_voice_cues/reference_voice.wav").is_file(); assert (p/"assets/default_voice_cues/my_voice.safetensors").is_file(); assert (p/"packs/classic_comedy.json").is_file(); assert (p/"web/shared/audio.js").is_file()'
+          python -c 'from fastapi.testclient import TestClient; from quippy.server.app import create_app; c=TestClient(create_app()); assert c.get("/health").status_code == 200; assert c.get("/host").status_code == 200; assert c.get("/api/voice/cues").json()["cues"]["lobby"]["exists"]'
