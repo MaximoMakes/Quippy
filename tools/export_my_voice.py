@@ -48,13 +48,28 @@ def main() -> int:
         return 1
 
     print(f"Loading Pocket TTS model on CPU...")
-    model = TTSModel.load_model()
+    try:
+        model = TTSModel.load_model()
+    except Exception as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        print("Accept model terms at https://huggingface.co/kyutai/pocket-tts and run hf auth login.", file=sys.stderr)
+        return 1
 
     print(f"Extracting voice state from: {args.input}")
-    voice_state = model.get_state_for_audio_prompt(str(args.input))
+    try:
+        voice_state = model.get_state_for_audio_prompt(str(args.input.resolve()))
+    except Exception as exc:
+        print(f"ERROR: Could not clone reference audio: {exc}", file=sys.stderr)
+        return 1
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    export_model_state(voice_state, str(args.output))
+    temporary = args.output.with_name(args.output.stem + ".tmp.safetensors")
+    try:
+        export_model_state(voice_state, str(temporary))
+        model.get_state_for_audio_prompt(str(temporary))
+        temporary.replace(args.output)
+    finally:
+        temporary.unlink(missing_ok=True)
     print(f"Saved voice state: {args.output}")
 
     if not args.skip_cues:

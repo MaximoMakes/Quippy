@@ -5,6 +5,8 @@ from __future__ import annotations
 import array
 import io
 import json
+import logging
+import importlib.util
 import os
 import random
 import threading
@@ -41,6 +43,7 @@ class LocalVoiceTTSConfig:
         return bool(self.tts_url)
 
 
+_LOG = logging.getLogger(__name__)
 _POCKET_LOCK = threading.Lock()
 _POCKET_CACHE: dict[str, Any] = {
     "model": None,
@@ -67,6 +70,37 @@ def resolve_voice_state_path(base_dir: Path | None = None) -> Path | None:
         if cand.is_file():
             return cand
     return None
+
+
+def resolve_reference_voice_path(base_dir: Path | None = None) -> Path | None:
+    override = os.environ.get("QUIPPY_VOICE_REFERENCE_PATH", "").strip()
+    if override:
+        path = Path(override).expanduser()
+        return path if path.is_file() else None
+    roots = ([base_dir / "quippy", base_dir] if base_dir else [])
+    roots.append(Path(__file__).resolve().parent.parent)
+    for root in roots:
+        path = root / "assets" / "default_voice_cues" / "reference_voice.wav"
+        if path.is_file():
+            return path
+    return None
+
+
+def resolve_voice_prompt_path(base_dir: Path | None = None) -> Path | None:
+    if os.environ.get("QUIPPY_VOICE_STATE_PATH", "").strip():
+        return resolve_voice_state_path(base_dir)
+    reference = resolve_reference_voice_path(base_dir)
+    if reference is not None or os.environ.get("QUIPPY_VOICE_REFERENCE_PATH", "").strip():
+        return reference
+    return resolve_voice_state_path(base_dir)
+
+
+def is_pocket_tts_ready(base_dir: Path | None = None) -> bool:
+    """Configuration hint; does not guarantee that model weights are accessible."""
+    try:
+        return resolve_voice_prompt_path(base_dir) is not None and importlib.util.find_spec("pocket_tts") is not None
+    except (ImportError, ValueError):
+        return False
 
 
 def _pcm_to_wav_bytes(samples: Any, sample_rate: int = 24000) -> bytes:
@@ -105,7 +139,7 @@ def synthesize_pocket_tts(
     clean = text.strip()[:500]
     if not clean:
         return None
-    state_path = voice_state_path or resolve_voice_state_path(base_dir=base_dir)
+    state_path = voice_state_path or resolve_voice_prompt_path(base_dir=base_dir)
     if state_path is None or not state_path.is_file():
         return None
 
@@ -121,15 +155,18 @@ def synthesize_pocket_tts(
             if model is None:
                 model = TTSModel.load_model()
                 _POCKET_CACHE["model"] = model
-            if _POCKET_CACHE["state_path"] != resolved_str or _POCKET_CACHE["voice_state"] is None:
+            stat = state_path.stat()
+            state_key = (resolved_str, stat.st_mtime_ns, stat.st_size)
+            if _POCKET_CACHE["state_path"] != state_key or _POCKET_CACHE["voice_state"] is None:
                 _POCKET_CACHE["voice_state"] = model.get_state_for_audio_prompt(resolved_str)
-                _POCKET_CACHE["state_path"] = resolved_str
+                _POCKET_CACHE["state_path"] = state_key
             voice_state = _POCKET_CACHE["voice_state"]
             audio = model.generate_audio(voice_state, clean)
             sr = getattr(model, "sample_rate", 24000)
         wav_bytes = _pcm_to_wav_bytes(audio, sample_rate=sr)
         return wav_bytes, "audio/wav"
     except Exception:
+        _LOG.exception("Custom voice synthesis failed for %s", state_path.name)
         return None
 
 

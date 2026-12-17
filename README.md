@@ -50,7 +50,7 @@ docker run -p 8080:8080 -e PORT=8080 -v quippy_data:/data quippy:5.5
 1. **In-Browser Voice Recording (No extra software needed)**:
    - Open the **Host Dashboard** (`/host`) and scroll to **Custom Voice Studio**.
    - Click **Record** (or **Upload** a `.webm`, `.ogg`, `.mp3`, or `.wav` file) for each game cue (`lobby`, `intro`, `answering`, `voting`, `reveal`, `landslide`, `final`, `winner`).
-   - On the **Presentation** screen (`/presentation`), select **Narrator: My Voice (Custom)** and click **Enable Audio**. Unrecorded cues fall back to browser speech & subtitles automatically.
+   - On the **Presentation** screen (`/presentation`), select **Narrator: My Voice (Custom)** and click **Enable Audio**. Unrecorded cues use the local clone; if unavailable, My Voice shows an error and subtitles instead of using generic browser speech.
 2. **Optional Local Voice-Cloning TTS Server**:
    - Run any OpenAI-compatible `/v1/audio/speech` local TTS server (such as XTTS-v2 or Piper) and set:
      - `QUIPPY_TTS_URL=http://127.0.0.1:8020/v1/audio/speech`
@@ -58,12 +58,14 @@ docker run -p 8080:8080 -e PORT=8080 -v quippy_data:/data quippy:5.5
    - `POST /api/voice/speak` will synthesize dynamic lines in your cloned voice, or fall back cleanly when offline.
 
 3. **Bundled `my_voice.safetensors` + Live CPU Synthesis (`pocket-tts`)**:
-   - `quippy/assets/default_voice_cues/my_voice.safetensors` is bundled in the repository.
+   - The server prioritizes `quippy/assets/default_voice_cues/reference_voice.wav`, cloning it locally and caching the state in memory. Set `QUIPPY_VOICE_STATE_PATH` to use a compatible exported state instead. `QUIPPY_VOICE_REFERENCE_PATH` selects an alternative consented recording.
+   - Accept the voice-cloning model terms at https://huggingface.co/kyutai/pocket-tts and authenticate locally using `hf auth login` if model access fails.
    - To enable live CPU `pocket-tts` synthesis for dynamic lines via `/api/voice/speak`, install the optional voice dependencies:
      ```bash
-     pip install -r requirements-voice.txt
+     bash tools/setup_my_voice.sh --skip-cues
+     .venv-voice/bin/python -m quippy.cli
      ```
-   - `requirements.txt` intentionally excludes `pocket-tts` and PyTorch so cloud deployments on Render's Free tier (512 MB RAM) build quickly without running out of memory; without `requirements-voice.txt`, Quippy automatically uses the 5 bundled `.mp3` voice cues and browser speech fallback.
+   - `requirements.txt` intentionally excludes `pocket-tts` and PyTorch so cloud deployments on Render's Free tier (512 MB RAM) build quickly without running out of memory; without `requirements-voice.txt`, My Voice uses bundled recordings and subtitles for unavailable dynamic speech. Other personalities still use browser speech. On Windows run `tools\setup_my_voice.bat --skip-cues` and then `.venv-voice\Scripts\python.exe -m quippy.cli`. Select My Voice (Custom), Enable Audio and Test Voice.
 
 ## Running Tests
 

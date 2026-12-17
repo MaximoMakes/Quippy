@@ -1,4 +1,4 @@
-# Optional CPU voice-cloning dependencies (install locally or on >2 GB RAM hosts).
-# Intentionally separate from requirements.txt so Render Free tier (512 MB RAM) stays lightweight.
-pocket-tts
+# Optional CPU voice cloning; install together with requirements.txt in a clean venv.
+pocket-tts==4.0.1
+huggingface-hub>=0.34,<2
 scipy
