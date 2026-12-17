@@ -47,3 +47,25 @@ class TestVoiceIsolation(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((sa, sb), ("hit", "hit"))
         finally:
             await cache.close()
+
+class TestQuipityShaping(unittest.TestCase):
+    def test_missing_ffmpeg_keeps_original_audio(self):
+        wav = provider._pcm_to_wav_bytes([0.1] * 12000)
+        with patch("quippy.ai.provider.subprocess.run", side_effect=FileNotFoundError):
+            self.assertEqual(provider._shape_quipity(wav), wav)
+
+    def test_shaping_keeps_valid_wav_and_near_original_duration(self):
+        import io
+        import math
+        import shutil
+        import wave
+        if not shutil.which("ffmpeg"):
+            self.skipTest("Optional FFmpeg is not installed")
+        wav = provider._pcm_to_wav_bytes([0.25 * math.sin(2 * math.pi * 220 * i / 24000) for i in range(24000)])
+        shaped = provider._shape_quipity(wav)
+        self.assertNotEqual(wav, shaped)
+        with wave.open(io.BytesIO(shaped), "rb") as result:
+            self.assertEqual(result.getframerate(), 24000)
+            self.assertEqual(result.getnchannels(), 1)
+            self.assertGreater(result.getnframes(), 21000)
+            self.assertLess(result.getnframes(), 26000)

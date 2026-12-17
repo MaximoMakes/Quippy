@@ -9,6 +9,7 @@ import logging
 import importlib.util
 import os
 import random
+import subprocess
 import threading
 import urllib.request
 import wave
@@ -134,6 +135,45 @@ def _pcm_to_wav_bytes(samples: Any, sample_rate: int = 24000) -> bytes:
     return buf.getvalue()
 
 
+def _shape_quipity(wav_bytes: bytes) -> bytes:
+    """Bright, playful fictional announcer: pitch up two semitones, near-original pace.
+
+    Use a stock speaker, with no source-song audio in the pipeline. Fail open
+    on platforms without FFmpeg. All processing is in memory before caching.
+    """
+    try:
+        with wave.open(io.BytesIO(wav_bytes), "rb") as source:
+            sr = source.getframerate()
+            if source.getnframes() < sr // 10:
+                return wav_bytes
+        ratio = 2 ** (2 / 12)
+        shifted = round(sr * ratio)
+        tempo = 1.025 * sr / shifted
+        filters = (
+            f"asetrate={shifted},aresample={sr},atempo={tempo:.8f},"
+            "equalizer=f=3200:t=q:w=0.9:g=1.8,alimiter=limit=0.94:level=0"
+        )
+        result = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+             "-i", "pipe:0", "-af", filters, "-f", "s16le", "-ac", "1",
+             "-ar", str(sr), "pipe:1"],
+            input=wav_bytes, capture_output=True, timeout=8, check=True,
+        )
+        raw = result.stdout
+        if not raw or len(raw) % 2:
+            return wav_bytes
+        out = io.BytesIO()
+        with wave.open(out, "wb") as target:
+            target.setnchannels(1)
+            target.setsampwidth(2)
+            target.setframerate(sr)
+            target.writeframes(raw)
+        return out.getvalue()
+    except (OSError, subprocess.SubprocessError, wave.Error):
+        _LOG.debug("Quipity voice shaping unavailable; using stock voice")
+        return wav_bytes
+
+
 def synthesize_pocket_tts(
     text: str,
     voice_state_path: Path | None = None,
@@ -183,6 +223,8 @@ def synthesize_pocket_tts(
             audio = model.generate_audio(voice_state, clean)
             sr = getattr(model, "sample_rate", 24000)
         wav_bytes = _pcm_to_wav_bytes(audio, sample_rate=sr)
+        if voice == "quipity":
+            wav_bytes = _shape_quipity(wav_bytes)
         return wav_bytes, "audio/wav"
     except Exception:
         _LOG.exception("Voice synthesis failed for %s", preset or state_path.name)
