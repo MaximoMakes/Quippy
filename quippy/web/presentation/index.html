@@ -478,7 +478,7 @@ function render(s, joinUrl) {
           <svg class="speech-paper" viewBox="0 0 480 300" preserveAspectRatio="none" aria-hidden="true"><path d="${side==="A"?"M8 8 L471 5 473 247 110 253 64 293 75 251 7 252Z":"M8 5 L470 9 474 252 405 251 417 291 366 251 7 247Z"}" fill="#fffdf4" stroke="#171320" stroke-width="8" stroke-linejoin="round"/><path d="${side==="A"?"M19 19 L461 17 462 236 104 241 82 266 88 241 18 241Z":"M19 17 L460 20 463 241 392 240 400 265 373 240 18 236Z"}" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>
           <div class="speech-content"><div class="comic-answer">${esc(m[side.toLowerCase()])}</div>${isRev?`<div class="comic-author">${esc(name)}<small>+${m["points"+side]} points</small></div>`:""}</div>
           ${isRev?`<div class="percent-seal ${won&&m.landslide?"burst":""}">${percent}%</div>`:`<span class="comic-side-label">${esc(m["role"+side] || side)}</span>`}
-          ${isRev?`<div class="speech-character">${avatarHtml(name,color,m["authorAvatar"+side],86)}</div>`:""}
+          ${isRev?`<div class="speech-character ${won?"character-cheer":"character-sway"}">${avatarHtml(name,color,m["authorAvatar"+side],86)}</div>`:""}
         </div>
       </div>`;
     };

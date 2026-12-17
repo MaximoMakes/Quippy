@@ -173,8 +173,7 @@ def create_app(
                     cues += list(REACTIONS)
                 plans.append((cue_scope(room, voice), cues))
                 if room.game.phase.value not in ("lobby", "winner_celebration"):
-                    lines = future_lines(room.game)
-                    # The duo alternates lines; cache both only as capacity allows.
+                    lines = future_lines(room.game, duo_speaker=voice if len(voices)>1 else None)
                     plans.append((round_scope(room) + (voice,), lines))
         voice_cache.sync(plans)
 

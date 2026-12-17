@@ -25,6 +25,9 @@ class CourtGame(ClassicGame):
             m = self._next_unanswered(player_id)
             if m:
                 out["writingRole"] = "DEFENCE — argue for acquittal" if m.player_a == player_id else "PROSECUTION — argue for conviction"
+        if out["screen"] == "vote":
+            m = self.matchups[self.current_matchup_idx]
+            out.update(roleA="PROSECUTION" if m.swap_display else "DEFENCE",roleB="DEFENCE" if m.swap_display else "PROSECUTION")
         return out
     def project_for_presentation(self):
         out = super().project_for_presentation()

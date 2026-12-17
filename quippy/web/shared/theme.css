@@ -198,3 +198,10 @@ button:not(.quiet) { border:2px solid #181320; border-radius:8px; }
 [data-controller-theme="sunset"] { --bg:#583741; --card:#704652; --accent:#ffc77f; --mint:#f5b7cf; --pink:#ff9186; }
 [data-controller-theme="mono"] { --bg:#282828; --card:#3e3e3e; --accent:#fff; --mint:#d3d3d3; --pink:#c7c7c7; }
 [data-controller-theme]:not([data-controller-theme="comic"]) body { background:radial-gradient(ellipse at top,var(--card),var(--bg)); }
+
+@keyframes quippy-cheer { 0%,100%{transform:translateY(0) rotate(0)}30%{transform:translateY(-12px) rotate(-6deg)}65%{transform:translateY(-4px) rotate(6deg)} }
+@keyframes quippy-sway {0%,100%{transform:rotate(0)}50%{transform:rotate(-4deg)}}
+.character-cheer {animation:quippy-cheer .65s ease-in-out 3;}
+.character-sway {animation:quippy-sway .8s ease-in-out 2;}
+[data-motion="reduced"] .character-cheer,[data-motion="reduced"] .character-sway{animation:none!important;}
+@media(prefers-reduced-motion:reduce){.character-cheer,.character-sway{animation:none!important;}}

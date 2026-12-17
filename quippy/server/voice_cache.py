@@ -35,7 +35,7 @@ def reusable_scope(scope: tuple) -> bool:
     return len(scope) >= 2 and scope[-2] == "cue"
 
 
-def future_lines(game) -> list[str]:
+def future_lines(game, duo_speaker: str | None = None) -> list[str]:
     """Only accepted answers, in the exact order and wording used by the TV."""
     phase = game.phase.value
     if phase == "prompt_writing":
@@ -45,22 +45,30 @@ def future_lines(game) -> list[str]:
     if phase not in ("introduction", "answering", "voting", "reveal", "final_answering", "final_voting"):
         return []
     lines = []
+    def add_sequence(sequence):
+        for i, line in enumerate(sequence):
+            if not duo_speaker or duo_speaker == ("sidekick" if i % 2 == 0 else "quipity"):
+                lines.append(line)
     if game.is_final_round():
-        lines.append(game.final_prompt)
+        sequence = [game.final_prompt]
         for idx, entry in enumerate(game.final_entries):
             if not entry.hidden and readable(entry.answer):
-                lines.append(f"Option {idx + 1}: {entry.answer}")
+                sequence.append(f"Option {idx + 1}: {entry.answer}")
+        add_sequence(sequence)
     else:
         start = max(0, game.current_matchup_idx)
         if phase == "reveal":
             start += 1
         for match in game.matchups[start:]:
-            lines.append(match.prompt)
+            sequence = [match.prompt]
             a, b = match.display_answers()
+            # Keep the answer positions stable even when only B has arrived.
             if readable(a):
-                lines.append(f"Option A: {a}")
+                sequence.append(f"Option A: {a}")
             if readable(b):
-                lines.append(f"Option B: {b}")
+                if not duo_speaker or readable(a) or phase in ("voting", "reveal"):
+                    sequence.append(f"Option B: {b}")
+            add_sequence(sequence)
     return list(dict.fromkeys(speech_text(line) for line in lines if line))
 
 

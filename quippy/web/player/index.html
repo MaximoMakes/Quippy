@@ -151,7 +151,7 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
 </main>
 
 <main id="screen-finalVote" class="screen" hidden>
-  <div class="status-line"><span class="pill accent">FINAL VOTE</span><span id="finalTimer"></span></div>
+  <div class="status-line"><span class="pill accent" id="finalVoteTitle">FINAL VOTE</span><span id="finalTimer"></span></div>
   <h2 id="finalPrompt" style="margin:0"></h2>
   <p id="finalCredits" aria-live="polite" style="margin:0;font-weight:800"></p>
   <div id="finalOptions" style="display:flex;flex-direction:column;gap:8px"></div>
@@ -369,13 +369,14 @@ function renderState(s) {
     show("vote");
     $("voteTimer").textContent = `${s.secs}s`;
     $("votePrompt").textContent = s.prompt || "";
-    $("voteA").textContent = s.a || "";
-    $("voteB").textContent = s.b || "";
+    $("voteA").textContent = (s.roleA ? s.roleA+": " : "")+(s.a || "");
+    $("voteB").textContent = (s.roleB ? s.roleB+": " : "")+(s.b || "");
     return;
   }
   if (s.screen === "finalVote") {
     show("finalVote");
     $("finalTimer").textContent = `${s.secs}s`;
+    $("finalVoteTitle").textContent = s.ballotTitle || "FINAL VOTE";
     $("finalPrompt").textContent = s.prompt || "";
     maxFinalPicks = s.maxPicks || 1;
     const key = JSON.stringify([s.room, s.roundNum, s.n, s.options]);

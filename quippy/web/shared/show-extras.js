@@ -36,15 +36,20 @@ export class HighlightReel {
   }
 }
 export class ShowCommentary {
-  constructor(){this.lastWinner="";this.streak=0;this.leader="";this.lastKey="";}
+  constructor(){this.lastWinner="";this.streak=0;this.leader="";this.lastKey="";this.callback="";this.usedCallback=false;}
   reaction(s){
-    if(s.phase==="lobby"){this.lastWinner="";this.streak=0;this.leader="";return "";}
+    if(s.phase==="lobby"){this.lastWinner="";this.streak=0;this.leader="";this.lastKey="";this.callback="";this.usedCallback=false;return "";}
+    if(s.phase==="introduction"&&s.roundNum>1&&this.callback&&!this.usedCallback){
+      this.usedCallback=true;return "Let's see if anyone can top this one from earlier: "+this.callback;
+    }
     if(s.phase!=="reveal"||!s.matchup)return "";
     const m=s.matchup,key=[s.roundNum,m.index,s.phaseSerial].join(":");
     if(this.lastKey===key)return "";
     this.lastKey=key;
     if(m.votesA===m.votesB){this.streak=0;return m.votesA?"Well, that split the room right down the middle.":"";}
     const name=m.votesA>m.votesB?m.authorA:m.authorB;
+    const joke=String(m.votesA>m.votesB?m.a:m.b).trim();
+    if(!this.usedCallback&&m.landslide&&joke.length<=120&&!joke.startsWith("[")&&!joke.startsWith("data:"))this.callback=joke;
     this.streak=name===this.lastWinner&&name!=="Anonymous"?this.streak+1:1;
     this.lastWinner=name;
     const leader=[...(s.players||[])].sort((a,b)=>b.score-a.score)[0]?.id;
