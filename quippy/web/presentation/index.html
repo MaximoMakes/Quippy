@@ -179,11 +179,15 @@ header .brandmark { color:#f4e8cb; text-shadow:3px 3px 0 #16121e; }
       <option value="disappointed">Narrator: Disappointed</option>
       <option value="corporate">Narrator: Corporate</option>
       <option value="unhinged">Narrator: Unhinged</option>
+      <option value="duo">Sidekick &amp; Quipity — co-hosts</option>
       <option value="sidekick">Sidekick — clever &amp; deadpan</option>
       <option value="quipity">Quipity — warm &amp; witty</option>
       <option value="gamer">Gaming commentator (Markiplier-inspired)</option>
       <option value="custom">Narrator: My Voice (Custom)</option>
     </select>
+    <select id="soundtrackSelect" aria-label="Soundtrack"><option value="classic">Classic soundtrack</option><option value="arcade">Arcade soundtrack</option><option value="late-night">Late-night soundtrack</option></select>
+    <label><input id="captureReel" type="checkbox"> Capture local highlights</label>
+    <button id="saveReelBtn" class="quiet" disabled>Export highlights</button>
     <button id="motionBtn" class="quiet" type="button">Reduced Motion</button>
     <button id="contrastBtn" class="quiet" type="button">High Contrast</button>
     <button id="scaleBtn" class="quiet" type="button">Large Text</button>
@@ -199,9 +203,24 @@ header .brandmark { color:#f4e8cb; text-shadow:3px 3px 0 #16121e; }
 <script type="module">
 import { QuippySocket } from "/shared/quippy-ws.js";
 import { QuippyAudio } from "/shared/audio.js";
+import { HighlightReel, ShowCommentary } from "/shared/show-extras.js";
 
 const $ = (id) => document.getElementById(id);
-const audio = new QuippyAudio({ onSubtitle: (txt) => { $("subtitleBar").textContent = txt; } });
+const reel = new HighlightReel();
+const commentary = new ShowCommentary();
+const audio = new QuippyAudio({
+  onSubtitle: txt => { $("subtitleBar").textContent = txt; },
+  onClip: (buf,type) => {
+    if ($("captureReel").checked && lastState && ["voting","reveal","final_voting","final_reveal","best_quip"].includes(lastState.phase)) {
+      reel.clip(buf,type,$("subtitleBar").textContent);
+      $("saveReelBtn").disabled = !reel.clips.length;
+    }
+  }
+});
+$("soundtrackSelect").value = audio.soundtrack;
+$("soundtrackSelect").onchange = e => audio.setSoundtrack(e.target.value);
+$("saveReelBtn").onclick = () => reel.download();
+$("captureReel").onchange = () => { if (!$("captureReel").checked) { reel.clear(); $("saveReelBtn").disabled=true; } };
 let playerPage = 0;
 let lastNarratedKey = "";
 let lastState = null;
@@ -358,13 +377,15 @@ function maybeNarrateAnswers(s) {
     }
   }
   // Completion is sent only after the cue AND all requested answer audio ends.
-  audio.narratePhase(s.phase, lines, s.matchup?.landslide)
+  const reaction = commentary.reaction(s);
+  audio.narratePhase(s.phase, lines, s.matchup?.landslide, reaction)
     .catch(err => console.warn("Narration interrupted", err))
     .finally(() => audio.completePhase(s.phaseSerial));
 }
 
 function render(s, joinUrl) {
   lastState = s;
+  if ($("captureReel").checked) reel.observe(s);
   audio.onPhaseChange(s.phase, { landslide: s.matchup?.landslide, managed: true });
   maybeNarrateAnswers(s);
   const timedPhase = s.phase === "prompt_writing" || s.phase === "answering" || s.phase === "voting" || s.phase === "final_answering" || s.phase === "final_voting";

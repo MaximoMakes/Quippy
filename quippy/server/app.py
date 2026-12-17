@@ -27,6 +27,7 @@ from .rooms import RoomManager
 from quippy.core.classic import ClassicGame
 from .voice_cache import VoiceCache, future_lines, round_scope, cue_scope, speech_text
 from .narrator_lines import NARRATOR_LINES, CUE_ORDER
+from .narrator_lines import REACTIONS
 
 MAX_WS_PAYLOAD_BYTES = 256 * 1024  # 256 KB
 
@@ -156,15 +157,20 @@ def create_app(
         for room in manager.rooms.values():
             if not isinstance(room.game, ClassicGame) or room.presentation_token not in room.sockets:
                 continue
-            voice = room.narrator_voice
-            if voice not in NARRATOR_LINES:
-                continue
-            bank = NARRATOR_LINES[voice]
-            cues = [speech_text(bank[cue]) for cue in CUE_ORDER
-                    if not (voice == "custom" and _find_cue_file(cue))]
-            plans.append((cue_scope(room, voice), cues))
-            if room.game.phase.value not in ("lobby", "winner_celebration"):
-                plans.append((round_scope(room) + (voice,), future_lines(room.game)))
+            voices = ("sidekick", "quipity") if room.narrator_voice == "duo" else (room.narrator_voice,)
+            for voice in voices:
+                if voice not in NARRATOR_LINES:
+                    continue
+                bank = NARRATOR_LINES[voice]
+                cues = [speech_text(bank[cue]) for cue in CUE_ORDER
+                        if not (voice == "custom" and _find_cue_file(cue))]
+                if voice == voices[-1]:
+                    cues += list(REACTIONS)
+                plans.append((cue_scope(room, voice), cues))
+                if room.game.phase.value not in ("lobby", "winner_celebration"):
+                    lines = future_lines(room.game)
+                    # The duo alternates lines; cache both only as capacity allows.
+                    plans.append((round_scope(room) + (voice,), lines))
         voice_cache.sync(plans)
 
     async def _tick_loop() -> None:
@@ -401,7 +407,7 @@ def create_app(
         session = manager.tokens.verify(req.token, room.code) if room else None
         if not session or session.role != Role.PRESENTATION:
             raise HTTPException(status_code=403, detail="Invalid presentation session.")
-        if req.voice not in ("custom", "gamer", "quipity", "sidekick", "browser"):
+        if req.voice not in ("custom", "gamer", "quipity", "sidekick", "duo", "browser"):
             raise HTTPException(status_code=400, detail="Unknown narrator.")
         room.narrator_voice = req.voice
         if isinstance(room.game, ClassicGame):
@@ -437,7 +443,7 @@ def create_app(
             if voice_prefetch_enabled and isinstance(room.game, ClassicGame):
                 bank = NARRATOR_LINES.get(req.voice, {})
                 is_cue = req.cue in bank and speech_text(bank[req.cue]) == speech_text(req.text)
-                scope = cue_scope(room, req.voice) if is_cue else round_scope(room) + (req.voice,)
+                scope = cue_scope(room, req.voice) if is_cue or speech_text(req.text) in REACTIONS else round_scope(room) + (req.voice,)
                 synth, status = await voice_cache.get(scope, req.text)
             else:
                 synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg, voice=req.voice)

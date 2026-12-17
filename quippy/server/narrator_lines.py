@@ -44,3 +44,10 @@ NARRATOR_LINES = {
 }
 
 CUE_ORDER = ("lobby", "intro", "answering", "voting", "reveal", "landslide", "final", "winner")
+
+REACTIONS = (
+    "Well, that split the room right down the middle.",
+    "Three in a row! Somebody is on a roll.",
+    "A comeback! The scoreboard just got interesting.",
+    "I think we may have underestimated this room.",
+)

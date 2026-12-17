@@ -186,15 +186,17 @@ function chunkTextForSpeech(text, maxLen = 180) {
 }
 
 export class QuippyAudio {
-  constructor({ onSubtitle } = {}) {
+  constructor({ onSubtitle, onClip } = {}) {
     this.ctx = null;
     this.enabled = false;
     this.muted = false;
     this.musicMuted = false;
     this.readAnswersEnabled = localStorage.getItem("quippy_read_answers") !== "0";
     const savedPers = localStorage.getItem("quippy_narrator");
-    this.personality = (savedPers && NARRATOR_LINES[savedPers]) ? savedPers : "custom";
+    this.personality = (savedPers && (NARRATOR_LINES[savedPers] || savedPers === "duo")) ? savedPers : "custom";
     this.onSubtitle = onSubtitle || (() => {});
+    this.onClip = onClip || (() => {});
+    this.soundtrack = localStorage.getItem("quippy_soundtrack") || "classic";
     this.musicGain = 0.16;
     this.sfxGain = 0.5;
     this.narratorGain = 0.9;
@@ -298,7 +300,7 @@ export class QuippyAudio {
   }
 
   setPersonality(p) {
-    if (NARRATOR_LINES[p]) {
+    if (NARRATOR_LINES[p] || p === "duo") {
       if (p !== this.personality) this.cancelSpeech();
       this.personality = p;
       try { localStorage.setItem("quippy_narrator", p); } catch {}
@@ -337,7 +339,9 @@ export class QuippyAudio {
     const stepFn = () => {
       this._musicTimer = null;
       if (!this.enabled) return;
-      const theme = themeForPhase(this._lastPhase || "lobby");
+      const base = themeForPhase(this._lastPhase || "lobby");
+      const theme = this.soundtrack === "arcade" ? {...base,wave:"square",stepMs:base.stepMs*.85,notes:base.notes.map(n=>n*1.5)} :
+        this.soundtrack === "late-night" ? {...base,wave:"sine",stepMs:base.stepMs*1.35,notes:base.notes.map(n=>n*.75)} : base;
       const interval = (this._musicUrgent && theme.urgentStepMs) ? theme.urgentStepMs : theme.stepMs;
 
       if (this.ctx && this._musicGainNode && !this.muted && !this.musicMuted) {
@@ -407,14 +411,21 @@ export class QuippyAudio {
           src.onended = done;
           src.start(0);
         });
-        return true;
+        if (token === this._speechSeqToken) {
+          try { this.onClip(buf, res.headers.get("content-type") || "audio/wav"); } catch {}
+        }
+        return token === this._speechSeqToken;
       } catch {}
     }
 
     // Fallback to HTMLAudioElement
     const ctype = (res.headers.get("content-type") || "audio/mpeg").split(";")[0];
     const blob = new Blob([buf], { type: ctype });
-    return token === this._speechSeqToken && await this._playAudioBlob(blob);
+    const played = token === this._speechSeqToken && await this._playAudioBlob(blob);
+    if (played && token === this._speechSeqToken) {
+      try { this.onClip(buf, ctype); } catch {}
+    }
+    return played;
   }
 
   _playAudioBlob(blob) {
@@ -502,20 +513,27 @@ export class QuippyAudio {
     this._syncVoiceSession();
   }
 
+  setSoundtrack(value) {
+    if (!["classic","arcade","late-night"].includes(value)) return;
+    this.soundtrack = value;
+    localStorage.setItem("quippy_soundtrack",value);
+  }
+
   _serverVoice() {
+    if (this.personality === "duo") return "sidekick";
     return ["custom", "gamer", "quipity", "sidekick"].includes(this.personality) ? this.personality : null;
   }
 
   _syncVoiceSession() {
     if (!this._voiceSession.room) return;
-    const payload = { ...this._voiceSession, voice: this._serverVoice() || "browser", pace: this.enabled && !this.muted };
+    const payload = { ...this._voiceSession, voice: this.personality === "duo" ? "duo" : this._serverVoice() || "browser", pace: this.enabled && !this.muted };
     // Serialize updates so a quick selector change cannot leave the wrong prefetch voice.
     this._voiceSync = (this._voiceSync || Promise.resolve()).catch(() => {}).then(() =>
       fetch("/api/voice/session", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)}).catch(() => {})
     );
   }
 
-  async speakText(text, seqToken = null) {
+  async speakText(text, seqToken = null, speaker = null) {
     const raw = String(text || "").trim().slice(0, 400);
     const spoken = normalizeForSpeech(raw);
     if (!spoken) return;
@@ -523,7 +541,8 @@ export class QuippyAudio {
     this.onSubtitle(raw);
     if (!this.enabled || this.muted) return;
 
-    const voice = this._serverVoice();
+    const personality = this.personality;
+    const voice = speaker || this._serverVoice();
     if (!voice) {
       await this._speakBrowser(spoken);
       return;
@@ -535,14 +554,14 @@ export class QuippyAudio {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: spoken, voice, ...this._voiceSession }),
       });
-      if (token !== this._speechSeqToken || this.muted || this.personality !== voice) return;
+      if (token !== this._speechSeqToken || this.muted || this.personality !== personality) return;
       if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
         const played = await this._playAudioResponse(ttsRes, token);
         if (played) return;
       }
     } catch {}
 
-    if (token !== this._speechSeqToken || this.muted || this.personality !== voice) return;
+    if (token !== this._speechSeqToken || this.muted || this.personality !== personality) return;
     const label = voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : "Gaming commentator";
     console.warn(label + " synthesis unavailable. Check the Quippy server and voice setup.");
     this.onSubtitle(raw + " [" + label + " unavailable — check voice setup]");
@@ -580,7 +599,8 @@ export class QuippyAudio {
   }
 
   async playNarratorCue(cue, fallbackText = "", token = this._speechSeqToken) {
-    const bank = NARRATOR_LINES[this.personality] || NARRATOR_LINES.custom;
+    const personality = this.personality;
+    const bank = NARRATOR_LINES[personality === "duo" ? "sidekick" : personality] || NARRATOR_LINES.custom;
     const line = fallbackText || bank[cue] || "";
     if (token !== this._speechSeqToken) return;
     if (line) this.onSubtitle(line);
@@ -610,7 +630,7 @@ export class QuippyAudio {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ text: normalizeForSpeech(line), cue, voice, ...this._voiceSession }),
             });
-            if (token !== this._speechSeqToken || this.personality !== voice || this.muted) return;
+            if (token !== this._speechSeqToken || this.personality !== personality || this.muted) return;
             if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
               const played = await this._playAudioResponse(ttsRes, token);
               if (played) return;
@@ -623,7 +643,7 @@ export class QuippyAudio {
 
       if (token !== this._speechSeqToken) return;
       if (voice) {
-        if (line && this.personality === voice) this.onSubtitle(line + " [" + (voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : "Gaming commentator") + " unavailable — check voice setup]");
+        if (line && this.personality === personality) this.onSubtitle(line + " [" + (voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : "Gaming commentator") + " unavailable — check voice setup]");
         return;
       }
       if (line) await this._speakBrowser(line);
@@ -633,15 +653,18 @@ export class QuippyAudio {
     await this._cuePromise;
   }
 
-  async narratePhase(phase, lines, landslide = false) {
+  async narratePhase(phase, lines, landslide = false, reaction = "") {
     this.cancelSpeech();
     const token = this._speechSeqToken;
     const cue = landslide && (phase === "reveal" || phase === "final_reveal") ? "landslide" : PHASE_TO_CUE[phase];
     if (cue) await this.playNarratorCue(cue, "", token);
-    for (const line of lines) {
+    for (const [i,line] of lines.entries()) {
       if (token !== this._speechSeqToken || !this.enabled || this.muted || !this.readAnswersEnabled) return;
-      await this.speakText(line, token);
-      await new Promise(resolve => setTimeout(resolve, 220));
+      await this.speakText(line, token, this.personality === "duo" && i % 2 === 1 ? "quipity" : null);
+      await new Promise(resolve => setTimeout(resolve, 320));
+    }
+    if (reaction && token === this._speechSeqToken && this.readAnswersEnabled) {
+      await this.speakText(reaction, token, this.personality === "duo" ? "quipity" : null);
     }
   }
 

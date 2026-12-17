@@ -193,3 +193,8 @@ body { background:radial-gradient(ellipse at 50% 30%,#65576e 0%,#3c344d 65%,#292
 .card { border:2px solid #181320; border-radius:10px; }
 button:not(.quiet) { border:2px solid #181320; border-radius:8px; }
 [data-contrast="high"] { --bg:#000; --card:#151515; --card-border:#fff; --ink:#fff; --accent:#ffec00; --mint:#aaffdf; }
+
+[data-controller-theme="ocean"] { --bg:#153c50; --card:#234d63; --accent:#9ce7ef; --mint:#c8f6d8; --pink:#aed6ff; }
+[data-controller-theme="sunset"] { --bg:#583741; --card:#704652; --accent:#ffc77f; --mint:#f5b7cf; --pink:#ff9186; }
+[data-controller-theme="mono"] { --bg:#282828; --card:#3e3e3e; --accent:#fff; --mint:#d3d3d3; --pink:#c7c7c7; }
+[data-controller-theme]:not([data-controller-theme="comic"]) body { background:radial-gradient(ellipse at top,var(--card),var(--bg)); }

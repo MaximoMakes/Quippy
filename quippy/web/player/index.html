@@ -91,6 +91,7 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
 </main>
 
 <main id="screen-waiting" class="screen" hidden>
+  <label>Controller theme <select id="controllerTheme"><option value="comic">Comic</option><option value="ocean">Ocean</option><option value="sunset">Sunset</option><option value="mono">Mono</option></select></label>
   <div class="status-line">
     <span class="pill" id="whoPill"></span>
     <span id="connPill">Connected</span>
@@ -182,6 +183,13 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
 import { QuippySocket } from "/shared/quippy-ws.js";
 
 const $ = (id) => document.getElementById(id);
+const controllerTheme = localStorage.getItem("quippy_controller_theme") || "comic";
+$("controllerTheme").value = controllerTheme;
+document.documentElement.dataset.controllerTheme = controllerTheme;
+$("controllerTheme").onchange = e => {
+  document.documentElement.dataset.controllerTheme=e.target.value;
+  localStorage.setItem("quippy_controller_theme",e.target.value);
+};
 let sock = null;
 let curState = null;
 let selectedFinal = [];
