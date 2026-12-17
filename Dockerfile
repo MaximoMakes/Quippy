@@ -8,8 +8,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN apt-get update && apt-get install -y --no-install-recommends libsndfile1 ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt requirements-voice.txt ./
+RUN python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
+    && python -m pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt -r requirements-voice.txt \
+    && python -m pip check \
+    && python -c 'from pocket_tts import TTSModel; import torch; print("Pocket TTS installed; CUDA build:", torch.version.cuda); assert torch.version.cuda is None'
 
 COPY pyproject.toml README.md ./
 COPY quippy ./quippy

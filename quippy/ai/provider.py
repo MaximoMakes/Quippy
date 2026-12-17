@@ -141,11 +141,13 @@ def synthesize_pocket_tts(
         return None
     state_path = voice_state_path or resolve_voice_prompt_path(base_dir=base_dir)
     if state_path is None or not state_path.is_file():
+        _LOG.warning("Custom voice source is missing; check QUIPPY_VOICE_STATE_PATH and QUIPPY_VOICE_REFERENCE_PATH")
         return None
 
     try:
         from pocket_tts import TTSModel
-    except ImportError:
+    except Exception:
+        _LOG.exception("Pocket TTS could not be imported; check voice dependencies")
         return None
 
     resolved_str = str(state_path.resolve())
