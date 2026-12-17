@@ -13,10 +13,15 @@ dependencies = [
     "uvicorn>=0.20",
     "websockets>=12.0",
     "pydantic>=2.0",
+    "python-multipart>=0.0.9",
 ]
 
 [project.scripts]
 quippy = "quippy.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["quippy*"]
+include = ["quippy", "quippy.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+quippy = ["assets/default_voice_cues/*", "web/*/*", "packs/*.json"]

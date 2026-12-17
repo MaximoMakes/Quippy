@@ -13,7 +13,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY pyproject.toml README.md ./
 COPY quippy ./quippy
-COPY packs ./packs
 
 RUN mkdir -p /data
 

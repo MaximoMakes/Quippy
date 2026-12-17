@@ -11,13 +11,14 @@ from pathlib import Path
 import uvicorn
 
 from quippy.content.manager import ContentManager
+from quippy.paths import package_dir, runtime_root, prepare_packs
 from quippy.server.app import create_app, detect_lan_ip
 
 
 def run_diagnostics(port: int, bind: str) -> int:
-    pkg_dir = Path(__file__).resolve().parent
-    root_dir = pkg_dir.parent
-    packs_dir = root_dir / "packs"
+    pkg_dir = package_dir()
+    root_dir = runtime_root()
+    packs_dir = prepare_packs(root_dir)
     web_dir = pkg_dir / "web"
     lan_ip = detect_lan_ip()
     db_path = os.environ.get("QUIPPY_DB_PATH") or str(root_dir / "data" / "quippy.db")

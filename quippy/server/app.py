@@ -20,6 +20,7 @@ from quippy.core.modifiers import MODIFIERS
 from quippy.core.types import PlayerId, Role, SpectatorId
 from quippy.ai.provider import LocalVoiceTTSConfig, is_pocket_tts_ready, synthesize_speech
 from quippy.storage.db import QuippyStorage
+from quippy.paths import package_dir, runtime_root, prepare_packs
 from .auth import RateLimiter
 from .qr import qr_svg
 from .rooms import RoomManager
@@ -107,9 +108,9 @@ def create_app(
     bind_host: str = "0.0.0.0",
     enable_storage: bool = True,
 ) -> FastAPI:
-    pkg_dir = Path(__file__).resolve().parent.parent
-    root_dir = base_dir or pkg_dir.parent
-    packs_dir = root_dir / "packs"
+    pkg_dir = package_dir()
+    root_dir = Path(base_dir).resolve() if base_dir is not None else runtime_root()
+    packs_dir = prepare_packs(root_dir, seed=base_dir is None)
     web_dir = pkg_dir / "web"
     env_db = os.environ.get("QUIPPY_DB_PATH", "").strip()
     db_path = Path(env_db) if env_db else (root_dir / "data" / "quippy.db")
@@ -265,6 +266,7 @@ def create_app(
         return {
             "cues": cues_info,
             "tts_configured": LocalVoiceTTSConfig.from_env().is_configured or is_pocket_tts_ready(base_dir=root_dir),
+            "pocket_tts_ready": is_pocket_tts_ready(base_dir=root_dir),
         }
 
     @app.post("/api/voice/cues/{cue}")

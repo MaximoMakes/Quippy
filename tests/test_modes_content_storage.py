@@ -57,7 +57,7 @@ class TestModesContentStorage(unittest.TestCase):
             self.assertEqual(game.get_phase(), Phase.WINNER_CELEBRATION)
 
     def test_content_packs_2000_unique_and_safe_mod_zip(self) -> None:
-        packs_dir = Path(__file__).resolve().parent.parent / "packs"
+        packs_dir = Path(__file__).resolve().parent.parent / "quippy" / "packs"
         cm = ContentManager(packs_dir)
         self.assertGreaterEqual(cm.total_prompt_count(), 2000)
         self.assertEqual(len(cm.find_duplicates()), 0)

@@ -1,0 +1,1 @@
+"""Quippy content."""

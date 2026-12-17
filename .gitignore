@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv*/
+build/
+dist/
+*.egg-info/
+/packs/
+/output_cues/
+/data/*.db-wal
+/data/*.db-shm
+/data/voice_cues/

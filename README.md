@@ -2,6 +2,25 @@
 
 Offline-first, local-network and cloud-ready multiplayer comedy party game platform.
 
+## Repository layout
+
+```text
+quippy/
+  ai/               Voice and AI provider
+  core/             Game rules
+  content/          Prompt pack loader
+  server/           FastAPI and WebSockets
+  storage/          Persistence
+  web/              Browser interfaces
+  assets/           Bundled voice recording, state and cues
+  packs/            Bundled prompt packs
+  cli.py            Canonical entry point
+tools/              Voice setup and export
+tests/              Regression tests
+```
+
+The root `cli.py` is a compatibility launcher only. Run `python -m quippy.cli` from the checkout root, or install with `python -m pip install .` and use `quippy`. The packaged resources are resolved relative to the installed module, not the shell's working directory. Built-in prompt packs are copied into the writable runtime `packs/` directory on first launch (missing files only). Existing custom packs and database files are not overwritten. For installed builds, runtime data defaults to the current working directory; set `QUIPPY_HOME` to choose a persistent directory. In a checkout it defaults to the repository root.
+
 ## Local Quick Start
 
 ```bash
@@ -41,6 +60,7 @@ docker run -p 8080:8080 -e PORT=8080 -v quippy_data:/data quippy:5.5
 | --- | --- | --- |
 | `PORT` | `8080` | HTTP/WebSocket listen port (overridden by `--port`) |
 | `QUIPPY_BIND` | `0.0.0.0` | Bind address (overridden by `--bind`) |
+| `QUIPPY_HOME` | *(auto)* | Runtime directory for writable prompt packs and default database |
 | `QUIPPY_DB_PATH` | `./data/quippy.db` | SQLite database file path (e.g. `/data/quippy.db`) |
 | `QUIPPY_PUBLIC_URL` | *(auto)* | Optional explicit base URL override for QR codes |
 
