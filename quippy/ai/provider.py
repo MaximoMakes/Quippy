@@ -203,6 +203,10 @@ def synthesize_pocket_tts(
         with _POCKET_LOCK:
             model = _POCKET_CACHE["model"]
             if model is None:
+                threads = os.environ.get("QUIPPY_TTS_THREADS", "").strip()
+                if threads.isdigit() and 1 <= int(threads) <= 32:
+                    import torch
+                    torch.set_num_threads(int(threads))
                 model = TTSModel.load_model()
                 _POCKET_CACHE["model"] = model
                 _POCKET_CACHE["preset_states"] = {}

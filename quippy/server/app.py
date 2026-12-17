@@ -19,6 +19,7 @@ from quippy.content.manager import ContentManager
 from quippy.core.modifiers import MODIFIERS
 from quippy.core.types import PlayerId, Role, SpectatorId
 from quippy.ai.provider import LocalVoiceTTSConfig, is_pocket_tts_ready, synthesize_speech
+from quippy.ai.remote import remote_config, remote_speech
 from quippy.storage.db import QuippyStorage
 from quippy.paths import package_dir, runtime_root, prepare_packs
 from .auth import RateLimiter
@@ -143,6 +144,10 @@ def create_app(
     manager = RoomManager(content=content, storage=storage)
     limiter = RateLimiter(max_events=60, window_sec=5.0)
     def render_voice(text, voice="custom"):
+        if remote_config():
+            audio = remote_speech(text, voice)
+            if audio is not None or os.environ.get("QUIPPY_VOICE_WORKER_FALLBACK","1") == "0":
+                return audio
         return synthesize_speech(text, base_dir=base_dir, config=LocalVoiceTTSConfig.from_env(), voice=voice)
 
     voice_cache = VoiceCache(render_voice, scoped_synth=lambda scope, text: render_voice(text, scope[-1]))
@@ -151,7 +156,7 @@ def create_app(
     def refresh_voice_queue():
         if not voice_prefetch_enabled:
             return
-        if not (is_pocket_tts_ready(base_dir=base_dir) or LocalVoiceTTSConfig.from_env().is_configured):
+        if not (remote_config() or is_pocket_tts_ready(base_dir=base_dir) or LocalVoiceTTSConfig.from_env().is_configured):
             return
         plans = []
         for room in manager.rooms.values():
@@ -446,9 +451,9 @@ def create_app(
                 scope = cue_scope(room, req.voice) if is_cue or speech_text(req.text) in REACTIONS else round_scope(room) + (req.voice,)
                 synth, status = await voice_cache.get(scope, req.text)
             else:
-                synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg, voice=req.voice)
+                synth = await asyncio.to_thread(render_voice, req.text, req.voice)
         else:
-            synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg, voice=req.voice)
+            synth = await asyncio.to_thread(render_voice, req.text, req.voice)
         if synth is not None:
             audio_bytes, ctype = synth
             return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store", "X-Quippy-Voice-Cache": status})
