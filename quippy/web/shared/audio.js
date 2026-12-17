@@ -55,6 +55,16 @@ const NARRATOR_LINES = {
     final: "Last Lash time—double points on the line!",
     winner: "That's a wrap! Take a bow, legend!",
   },
+  sidekick: {
+    lobby: "Hey, everyone. I'm Sidekick. My job is to read the jokes. Yours is to make me regret taking this job.",
+    intro: "New round. New opportunities to make questionable choices. Let's get into it.",
+    answering: "Think of something funny. Overthinking it is technically my department.",
+    voting: "Two answers. One decision. This is where the scientific method breaks down.",
+    reveal: "Well, the results are in. That was certainly a decision.",
+    landslide: "Unanimous. Apparently we have discovered the optimal joke.",
+    final: "One last prompt. Big fella, this is your moment.",
+    winner: "Congratulations! You have officially outperformed everyone at being ridiculous.",
+  },
   quipity: {
     lobby: "Oh, hello there! I'm Quipity. Come on in. We're going to have such a wonderfully silly time!",
     intro: "Ready for a little mischief? Here comes the next round!",
@@ -484,7 +494,7 @@ export class QuippyAudio {
   }
 
   _serverVoice() {
-    return ["custom", "gamer", "quipity"].includes(this.personality) ? this.personality : null;
+    return ["custom", "gamer", "quipity", "sidekick"].includes(this.personality) ? this.personality : null;
   }
 
   _syncVoiceSession() {
@@ -524,7 +534,7 @@ export class QuippyAudio {
     } catch {}
 
     if (token !== this._speechSeqToken || this.muted || this.personality !== voice) return;
-    const label = voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : "Gaming commentator";
+    const label = voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : "Gaming commentator";
     console.warn(label + " synthesis unavailable. Check the Quippy server and voice setup.");
     this.onSubtitle(raw + " [" + label + " unavailable — check voice setup]");
   }
@@ -600,7 +610,7 @@ export class QuippyAudio {
       }
 
       if (voice) {
-        if (line && this.personality === voice) this.onSubtitle(line + " [" + (voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : "Gaming commentator") + " unavailable — check voice setup]");
+        if (line && this.personality === voice) this.onSubtitle(line + " [" + (voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : "Gaming commentator") + " unavailable — check voice setup]");
         return;
       }
       if (line) await this._speakBrowser(line);

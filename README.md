@@ -100,3 +100,5 @@ The default is three rounds: two head-to-head rounds with two prompts per player
 ### Narrator presets
 
 Quipity is a warm, witty fictional host using Pocket TTS’s stock `alba` speaker (Alba MacKenna, CC BY 4.0; [voice source and attribution](https://huggingface.co/kyutai/tts-voices)). It is independent of any ChatGPT voice. Select it in the presentation controls or preview it from the host dashboard. My Voice remains the default for new users. Generated narration is cached separately for each speaker.
+
+Sidekick is a fictional, conversational narrator with dry humor, using the independent Pocket TTS stock `marius` speaker. It is not a recording of ChatGPT or a clone of a ChatGPT voice. See the [stock voice source](https://huggingface.co/kyutai/tts-voices) for speaker information and attribution.
