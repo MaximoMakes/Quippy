@@ -185,6 +185,8 @@ function render(s) {
     }
   }
   $("modeSelect").value = s.mode;
+  $("packSelect").disabled = s.mode === "player_prompts";
+  $("matureToggle").disabled = s.mode === "player_prompts";
 
   if (s.packs) {
     $("packSelect").innerHTML = "";

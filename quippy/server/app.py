@@ -172,10 +172,13 @@ def create_app(
             await asyncio.sleep(0.25)
             for room in list(manager.rooms.values()):
                 prev_ver = getattr(room.game, "state_version", 0)
+                prior_secs = room.game.remaining_ms() // 1000 if room.game.mode_id == "player_prompts" else None
                 if isinstance(room.game, ClassicGame) and room.presentation_token not in room.sockets:
                     room.game.set_narration_enabled(False)
                 room.game.tick()
-                if getattr(room.game, "state_version", 0) != prev_ver:
+                if getattr(room.game, "state_version", 0) != prev_ver or (
+                    prior_secs is not None and prior_secs != room.game.remaining_ms() // 1000
+                ):
                     await manager.broadcast_room(room)
             refresh_voice_queue()
 

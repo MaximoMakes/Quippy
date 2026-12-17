@@ -98,7 +98,11 @@ def validate_modifier_selection(mode_id: str, selected_ids: list[str]) -> tuple[
         spec = MODIFIERS.get(mid)
         if not spec:
             return False, f"Unknown modifier: {mid}"
-        if mode_id != "absolute_chaos" and mode_id not in spec.compatible_modes:
+        if mode_id == "player_prompts":
+            compatible_mode = "classic"
+        else:
+            compatible_mode = mode_id
+        if compatible_mode != "absolute_chaos" and compatible_mode not in spec.compatible_modes:
             return False, f"Modifier '{spec.name}' is not compatible with {mode_id}."
         for conflict in spec.conflicts_with:
             if conflict in seen:

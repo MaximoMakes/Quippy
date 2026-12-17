@@ -868,7 +868,7 @@ class ClassicGame(GameMode):
                     f"Need at least {self.settings.min_players} connected players.",
                     "NOT_ENOUGH_PLAYERS",
                 )
-            if not self.prompt_pool:
+            if not self.prompt_pool and self.mode_id == "classic":
                 return CommandResult(False, "Enable at least 1 prompt first.", "NO_PROMPTS")
             for pl in self.players.values():
                 pl.score = 0

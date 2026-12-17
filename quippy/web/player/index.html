@@ -116,6 +116,15 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
   </div>
 </main>
 
+<main id="screen-writePrompt" class="screen" hidden>
+  <div class="status-line"><span class="pill accent">WRITE A PROMPT</span><span id="writePromptTimer"></span></div>
+  <h2 style="margin:0">You're the question writer!</h2>
+  <p id="writePromptHelp" style="margin:0">Write a question or a fill-in-the-blank for other players to answer.</p>
+  <textarea id="writePromptInput" rows="4" maxlength="180" aria-label="Your custom prompt" placeholder="The worst thing to hear from your dentist: _____"></textarea>
+  <div class="status-line"><span id="writePromptCount">0 / 180</span></div>
+  <button id="sendPromptBtn" type="button">Lock In Prompt</button>
+</main>
+
 <main id="screen-answer" class="screen" hidden>
   <div class="status-line"><span class="pill accent" id="ansTag">ANSWER</span><span id="ansTimer"></span></div>
   <h2 id="promptText" style="margin:0"></h2>
@@ -177,6 +186,8 @@ let curState = null;
 let selectedFinal = [];
 let maxFinalPicks = 1;
 let finalBallotKey = "";
+let promptDraftKey = "";
+let promptRequest = null;
 
 function show(name) {
   for (const el of document.querySelectorAll("main.screen")) {
@@ -258,6 +269,13 @@ function connectSocket(roomCode, token) {
     onStatus: (st) => { $("connPill").textContent = st; },
     onState: (s) => renderState(s),
     onAck: (ack) => {
+      if (ack.req_id === promptRequest) {
+        promptRequest = null;
+        $("sendPromptBtn").disabled = false;
+        if (ack.ok) {
+          $("writePromptInput").value = "";
+        }
+      }
       if (!ack.ok && ack.error) {
         $("errBox").textContent = ack.error;
         $("draftStatus").textContent = "Rejected — check message";
@@ -296,6 +314,21 @@ function renderState(s) {
       $("clearAvatarBtn").hidden = true;
       $("avatarStatus").textContent = "Profile picture appears on the big screen";
     }
+    return;
+  }
+  if (s.screen === "writePrompt") {
+    show("writePrompt");
+    const key = `${s.room}:${s.phaseSerial}`;
+    if (promptDraftKey !== key) {
+      promptDraftKey = key;
+      promptRequest = null;
+      $("writePromptInput").value = "";
+      $("sendPromptBtn").disabled = false;
+    }
+    $("writePromptTimer").textContent = `${s.secs}s`;
+    $("writePromptInput").maxLength = s.maxPromptLength || 180;
+    $("writePromptCount").textContent = `${$("writePromptInput").value.length} / ${s.maxPromptLength || 180}`;
+    $("writePromptHelp").textContent = s.finalRound ? "Write a question. One submitted question will be chosen for the Last Lash!" : "Write a question or a fill-in-the-blank for two other players to answer.";
     return;
   }
   if (s.screen === "answer") {
@@ -428,6 +461,18 @@ $("specBtn").onclick = () => join(true);
 $("roundsDown").onclick = () => sock && sock.send("configure", { total_rounds: Math.max(1, (curState?.rounds || 3) - 1) });
 $("roundsUp").onclick = () => sock && sock.send("configure", { total_rounds: Math.min(10, (curState?.rounds || 3) + 1) });
 $("startBtn").onclick = () => { haptic(); sock && sock.send("start", {}); };
+
+$("writePromptInput").oninput = () => {
+  $("writePromptCount").textContent = `${$("writePromptInput").value.length} / ${curState?.maxPromptLength || 180}`;
+};
+$("sendPromptBtn").onclick = () => {
+  if (!sock || curState?.screen !== "writePrompt" || promptRequest) return;
+  const text = $("writePromptInput").value.trim();
+  if (!text) { $("errBox").textContent = "Write a prompt first!"; return; }
+  haptic();
+  promptRequest = sock.send("write_prompt", {text, serial:curState.phaseSerial});
+  $("sendPromptBtn").disabled = Boolean(promptRequest);
+};
 
 $("answerInput").oninput = () => {
   if (!curState) return;

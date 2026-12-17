@@ -23,6 +23,7 @@ class Role(str, Enum):
 class Phase(str, Enum):
     LOBBY = "lobby"
     INTRODUCTION = "introduction"
+    PROMPT_WRITING = "prompt_writing"
     ANSWERING = "answering"
     VOTING = "voting"
     REVEAL = "reveal"

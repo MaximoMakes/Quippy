@@ -11,6 +11,7 @@ from fastapi import WebSocket
 
 from quippy.content.manager import ContentManager
 from quippy.core.classic import ClassicGame, ClassicSettings
+from quippy.core.player_prompts import PlayerPromptGame
 from quippy.core.clock import Clock, MonotonicClock
 from quippy.core.mode import GameMode, ModeRegistry
 from quippy.core.modes_extra import ALL_EXTRA_MODES
@@ -23,6 +24,7 @@ from .auth import SessionToken, TokenStore
 def build_default_registry() -> ModeRegistry:
     reg = ModeRegistry()
     reg.register(ClassicGame)
+    reg.register(PlayerPromptGame)
     for cls in ALL_EXTRA_MODES:
         reg.register(cls)
     return reg
@@ -77,8 +79,8 @@ class RoomManager:
             game: GameMode = ClassicGame(rc, prompts=prompts, clock=self.clock, seed=seed)
         else:
             cls = self.registry.get(mode_id) or ClassicGame
-            if cls is ClassicGame:
-                game = ClassicGame(rc, prompts=prompts, clock=self.clock, seed=seed)
+            if issubclass(cls, ClassicGame):
+                game = cls(rc, prompts=prompts, clock=self.clock, seed=seed)
             else:
                 game = cls(rc, clock=self.clock, seed=seed)  # type: ignore[call-arg]
 
@@ -104,8 +106,10 @@ class RoomManager:
         # Preserve existing players
         old_players = list(getattr(room.game, "players", {}).values())
         prompts = self.content.get_prompts_for_pack(room.active_pack, include_mature=room.include_mature)
-        if cls is ClassicGame:
-            new_game: GameMode = ClassicGame(code, prompts=prompts, clock=self.clock)
+        if issubclass(cls, ClassicGame):
+            new_game: GameMode = cls(code, prompts=prompts, clock=self.clock)
+            if isinstance(room.game, ClassicGame):
+                new_game.set_narration_enabled(room.game.narration_enabled)
         else:
             new_game = cls(code, clock=self.clock)  # type: ignore[call-arg]
 

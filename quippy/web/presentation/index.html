@@ -367,7 +367,7 @@ function render(s, joinUrl) {
   lastState = s;
   audio.onPhaseChange(s.phase, { landslide: s.matchup?.landslide, managed: true });
   maybeNarrateAnswers(s);
-  const timedPhase = s.phase === "answering" || s.phase === "voting" || s.phase === "final_answering" || s.phase === "final_voting";
+  const timedPhase = s.phase === "prompt_writing" || s.phase === "answering" || s.phase === "voting" || s.phase === "final_answering" || s.phase === "final_voting";
   audio.onTimerTick(s.secs || 0, timedPhase && !s.narrating);
   $("testVoiceBtn").disabled = Boolean(s.narrating);
 
@@ -418,6 +418,13 @@ function render(s, joinUrl) {
       </div>`;
     const btn = $("nextPageBtn");
     if (btn) btn.onclick = () => { playerPage = (playerPage + 1) % totalPages; render(s, joinUrl); };
+    return;
+  }
+
+  if (s.phase === "prompt_writing") {
+    const count = s.promptCount || 0, total = s.promptTotal || 0;
+    stage.innerHTML = `<div class="round-splash anim-pop"><div class="pill accent">PLAYER PROMPTS · ROUND ${s.roundNum}</div><h1>YOU WRITE THE QUESTIONS!</h1><p>${s.isFinalRound ? "One player-written prompt will be chosen for the Last Lash." : "Write one funny prompt on your phone. Two other players will answer it."}</p>
+      <div class="answer-progress" role="progressbar" aria-label="Prompts submitted" aria-valuenow="${count}" aria-valuemax="${Math.max(1,total)}"><i style="width:${Math.min(100,100*count/Math.max(1,total))}%"></i></div><p class="eyebrow">${count} OF ${total} PROMPTS LOCKED IN</p></div>`;
     return;
   }
 
