@@ -185,3 +185,11 @@ textarea { resize:vertical; }
 [data-contrast="high"] { --bg:#000; --bg-deep:#000; --card:#151515; --card-border:#fff; --ink:#fff; --ink-muted:#fff; --accent:#ffec00; --mint:#aaffdf; --warn:#ff9fae; --pink:#ff9fae; --blue:#bdcaff; }
 [data-contrast="high"] body { background:#000 !important; }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.001ms !important; transition-duration:.001ms !important; } }
+
+/* Comedy-comic palette shared by menus and backstage. */
+:root { --bg:#3c344d; --bg-deep:#241e30; --card:#4a405b; --card-border:#766581; --accent:#f1d98e; --mint:#81d7e8; --pink:#e6a4c0; --paper:#fffdf4; --ink:#fff8ea; --dark:#191421; --shadow:4px 5px 0 #181320; }
+body { background:radial-gradient(ellipse at 50% 30%,#65576e 0%,#3c344d 65%,#292334 100%); }
+.brandmark { font-family:Georgia,serif; letter-spacing:-.065em; text-shadow:3px 4px #181320; }
+.card { border:2px solid #181320; border-radius:10px; }
+button:not(.quiet) { border:2px solid #181320; border-radius:8px; }
+[data-contrast="high"] { --bg:#000; --card:#151515; --card-border:#fff; --ink:#fff; --accent:#ffec00; --mint:#aaffdf; }

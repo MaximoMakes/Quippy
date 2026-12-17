@@ -62,6 +62,19 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
 @media (max-height:700px) { .screen { margin:0 0 auto; } .player-brand { margin:4px 0 15px; } }
 @media (max-width:360px) { .screen { padding:14px; } .credit-row { grid-template-columns:minmax(0,1fr) 36px 20px 36px; } }
 
+
+.screen { border:3px solid #181320; border-radius:12px; background:#e9dec9; color:#191421; box-shadow:5px 6px #181320; --ink:#191421; --ink-muted:#544861; --card:#ded1bf; --card-border:#94829e; --mint:#346578; --accent:#f1d98e; }
+.screen h1,.screen h2 { font-family:Georgia,serif; }
+.screen button.quiet { color:#191421; background:#ffffff38; }
+#ansTimer,#voteTimer,#finalTimer,#modeVoteTimer { color:#4b3c67; }
+#voteA,#voteB { background:#fffdf4; border:3px solid #181320; border-radius:9px; transform:rotate(-1deg); }
+#voteB { transform:rotate(1deg); }
+#voteA::before { background:#608dc3; } #voteB::before { background:#9973c8; }
+#finalCredits { color:#245769; }
+.credit-row { background:#fffdf4; color:#191421; }
+.credit-row.picked { background:#b9e4df; }
+#screen-join h1 { color:#30223e!important; }
+.avatar-box { background:#d6c9d9; }
 </style>
 </head>
 <body>

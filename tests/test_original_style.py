@@ -38,3 +38,24 @@ class TestOriginalStyle(unittest.TestCase):
         self.assertEqual(len(game.final_entries[1].votes), 3)
         game._score_final_voting()
         self.assertEqual(b.score, 900)
+
+    def test_voter_labels_only_revealed_and_respect_display_order_and_anonymity(self):
+        game, (a, b, c, d) = self.make_game()
+        game.round_num = 1
+        m = Matchup(MatchId("m"), "A joke", a.id, b.id, "one", "two")
+        m.swap_display = True
+        m.votes_a.add(c.id)
+        m.votes_b.add(d.id)
+        game.matchups = [m]
+        game._set_phase(Phase.VOTING, 20000)
+        voting = game.project_for_presentation()["matchup"]
+        self.assertNotIn("votersA", voting)
+        self.assertNotIn("votersB", voting)
+        game._score_current_matchup()
+        reveal = game.project_for_presentation()["matchup"]
+        self.assertEqual([v["name"] for v in reveal["votersA"]], [d.name])
+        self.assertEqual([v["name"] for v in reveal["votersB"]], [c.name])
+        game.settings.anonymous_results = True
+        reveal = game.project_for_presentation()["matchup"]
+        self.assertEqual(reveal["votersA"], [])
+        self.assertEqual(reveal["votersB"], [])

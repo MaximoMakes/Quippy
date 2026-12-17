@@ -1353,8 +1353,19 @@ class ClassicGame(GameMode):
                 pb = self.players.get(m.player_a if m.swap_display else m.player_b)
                 pts_a_disp = m.points_b if m.swap_display else m.points_a
                 pts_b_disp = m.points_a if m.swap_display else m.points_b
+                def voter_labels(ids: set[PlayerId]) -> list[dict[str, str]]:
+                    if self.settings.anonymous_results:
+                        return []
+                    return [
+                        {"name": voter.name, "color": voter.avatar_color}
+                        for pid in self.player_order
+                        if pid in ids and (voter := self.players.get(pid)) is not None
+                    ]
+
                 matchup_view.update(
                     {
+                        "votersA": voter_labels(m.votes_b if m.swap_display else m.votes_a),
+                        "votersB": voter_labels(m.votes_a if m.swap_display else m.votes_b),
                         "votesA": va_disp,
                         "votesB": vb_disp,
                         "authorA": "Anonymous" if self.settings.anonymous_results else (pa.name if pa else "?"),
