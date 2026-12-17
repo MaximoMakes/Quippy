@@ -96,3 +96,7 @@ python3 -m unittest discover -s tests -v
 ## Classic game rhythm
 
 The default is three rounds: two head-to-head rounds with two prompts per player, then a shared final prompt. Round one distributes a 1,000-point matchup pool by player vote share; round two doubles it. Winners receive a bonus and unanimous eligible-player votes with audience agreement earn a larger bonus. Audience favorites keep Quippy's separate bonus. The finale grants three stackable vote credits per player (one per spectator), worth 300 points each. Hosts may still choose a custom round count. This is Quippy's interpretation of the original party-game format, not an exact scoring clone.
+
+### Narrator presets
+
+Quipity is a warm, witty fictional host using Pocket TTS’s stock `alba` speaker (Alba MacKenna, CC BY 4.0; [voice source and attribution](https://huggingface.co/kyutai/tts-voices)). It is independent of any ChatGPT voice. Select it in the presentation controls or preview it from the host dashboard. My Voice remains the default for new users. Generated narration is cached separately for each speaker.

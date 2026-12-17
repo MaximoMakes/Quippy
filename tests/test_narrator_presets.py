@@ -25,6 +25,11 @@ class TestNarratorPresets(unittest.TestCase):
             self.assertTrue(provider.synthesize_speech("second", voice="gamer")[0].startswith(b"RIFF"))
             self.assertEqual(model.calls, ["javert"])
             self.assertEqual(model.asserted, "javert")
+            self.assertTrue(provider.synthesize_speech("Hello, lovely people!", voice="quipity")[0].startswith(b"RIFF"))
+            self.assertEqual(model.calls, ["javert", "alba"])
+            self.assertEqual(model.asserted, "alba")
+            self.assertTrue(provider.synthesize_speech("Again", voice="quipity")[0].startswith(b"RIFF"))
+            self.assertEqual(model.calls, ["javert", "alba"])
             self.assertIsNone(provider.synthesize_speech("unknown", voice="not-allowed"))
 
 class TestVoiceIsolation(unittest.IsolatedAsyncioTestCase):

@@ -148,7 +148,7 @@ def create_app(
             (round_scope(room) + (room.narrator_voice,), future_lines(room.game))
             for room in manager.rooms.values()
             if isinstance(room.game, ClassicGame) and room.presentation_token in room.sockets
-            and room.narrator_voice in ("custom", "gamer")
+            and room.narrator_voice in ("custom", "gamer", "quipity")
         ]
         voice_cache.sync(plans)
 
@@ -378,7 +378,7 @@ def create_app(
         session = manager.tokens.verify(req.token, room.code) if room else None
         if not session or session.role != Role.PRESENTATION:
             raise HTTPException(status_code=403, detail="Invalid presentation session.")
-        if req.voice not in ("custom", "gamer", "browser"):
+        if req.voice not in ("custom", "gamer", "quipity", "browser"):
             raise HTTPException(status_code=400, detail="Unknown narrator.")
         room.narrator_voice = req.voice
         refresh_voice_queue()
@@ -386,7 +386,7 @@ def create_app(
 
     @app.post("/api/voice/speak")
     async def speak_voice(req: SpeakReq) -> Response:
-        if req.voice not in ("custom", "gamer"):
+        if req.voice not in ("custom", "gamer", "quipity"):
             raise HTTPException(status_code=400, detail="Unknown server narrator.")
         cfg = LocalVoiceTTSConfig.from_env()
         status = "direct"

@@ -53,7 +53,7 @@ _POCKET_CACHE: dict[str, Any] = {
 }
 
 # Stock Pocket TTS speaker, not a recording or clone of a real creator.
-NARRATOR_PRESETS = {"gamer": "javert"}
+NARRATOR_PRESETS = {"gamer": "javert", "quipity": "alba"}
 
 
 def resolve_voice_state_path(base_dir: Path | None = None) -> Path | None:
