@@ -104,6 +104,13 @@ class SpeakReq(BaseModel):
     cue: str = ""
     room: str = ""
     token: str = ""
+    voice: str = "custom"
+
+
+class VoiceSessionReq(BaseModel):
+    room: str
+    token: str
+    voice: str
 
 
 def create_app(
@@ -126,7 +133,10 @@ def create_app(
     storage = QuippyStorage(db_path, enabled=enable_storage)
     manager = RoomManager(content=content, storage=storage)
     limiter = RateLimiter(max_events=60, window_sec=5.0)
-    voice_cache = VoiceCache(lambda text: synthesize_speech(text, base_dir=base_dir, config=LocalVoiceTTSConfig.from_env()))
+    def render_voice(text, voice="custom"):
+        return synthesize_speech(text, base_dir=base_dir, config=LocalVoiceTTSConfig.from_env(), voice=voice)
+
+    voice_cache = VoiceCache(render_voice, scoped_synth=lambda scope, text: render_voice(text, scope[-1]))
     voice_prefetch_enabled = os.environ.get("QUIPPY_VOICE_PREFETCH", "1") != "0"
 
     def refresh_voice_queue():
@@ -135,9 +145,10 @@ def create_app(
         if not (is_pocket_tts_ready(base_dir=base_dir) or LocalVoiceTTSConfig.from_env().is_configured):
             return
         plans = [
-            (round_scope(room), future_lines(room.game))
+            (round_scope(room) + (room.narrator_voice,), future_lines(room.game))
             for room in manager.rooms.values()
             if isinstance(room.game, ClassicGame) and room.presentation_token in room.sockets
+            and room.narrator_voice in ("custom", "gamer")
         ]
         voice_cache.sync(plans)
 
@@ -361,8 +372,22 @@ def create_app(
                 deleted = True
         return {"ok": True, "cue": cue, "deleted": deleted}
 
+    @app.post("/api/voice/session")
+    async def select_voice(req: VoiceSessionReq):
+        room = manager.get_room(req.room)
+        session = manager.tokens.verify(req.token, room.code) if room else None
+        if not session or session.role != Role.PRESENTATION:
+            raise HTTPException(status_code=403, detail="Invalid presentation session.")
+        if req.voice not in ("custom", "gamer", "browser"):
+            raise HTTPException(status_code=400, detail="Unknown narrator.")
+        room.narrator_voice = req.voice
+        refresh_voice_queue()
+        return {"voice": req.voice}
+
     @app.post("/api/voice/speak")
     async def speak_voice(req: SpeakReq) -> Response:
+        if req.voice not in ("custom", "gamer"):
+            raise HTTPException(status_code=400, detail="Unknown server narrator.")
         cfg = LocalVoiceTTSConfig.from_env()
         status = "direct"
         if req.room:
@@ -371,15 +396,15 @@ def create_app(
             if not session or session.role not in (Role.HOST, Role.PRESENTATION):
                 raise HTTPException(status_code=403, detail="Invalid narration session.")
             if voice_prefetch_enabled and isinstance(room.game, ClassicGame):
-                synth, status = await voice_cache.get(round_scope(room), req.text)
+                synth, status = await voice_cache.get(round_scope(room) + (req.voice,), req.text)
             else:
-                synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg)
+                synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg, voice=req.voice)
         else:
-            synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg)
+            synth = await asyncio.to_thread(synthesize_speech, req.text, base_dir=base_dir, config=cfg, voice=req.voice)
         if synth is not None:
             audio_bytes, ctype = synth
             return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store", "X-Quippy-Voice-Cache": status})
-        cue_file = _find_cue_file(req.cue) if req.cue else None
+        cue_file = _find_cue_file(req.cue) if req.cue and req.voice == "custom" else None
         return Response(
             content=json.dumps({
                 "fallback": "browser",

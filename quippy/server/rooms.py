@@ -37,6 +37,7 @@ class RoomSession:
     active_modifiers: list[str] = field(default_factory=list)
     recorded_finish: bool = False
     presentation_token: str = ""
+    narrator_voice: str = "custom"
     sockets: dict[str, WebSocket] = field(default_factory=dict)  # token -> WebSocket
     admin_log: list[dict[str, Any]] = field(default_factory=list)
 

@@ -55,6 +55,16 @@ const NARRATOR_LINES = {
     final: "Last Lash time—double points on the line!",
     winner: "That's a wrap! Take a bow, legend!",
   },
+  gamer: {
+    lobby: "Welcome, everybody! Tonight's challenge is to make the most ridiculous joke imaginable.",
+    intro: "Okay. Here we go. This is going to get interesting.",
+    answering: "Think carefully. Or don't. The chaos is entirely up to you.",
+    voting: "Oh boy. Let's see what you came up with.",
+    reveal: "And the moment of truth is here.",
+    landslide: "What an absolutely ridiculous clean sweep!",
+    final: "One last challenge. Everything is on the line.",
+    winner: "Incredible. Give it up for our champion!",
+  },
   custom: {
     lobby: "Welcome to Quippy! Grab your phones, scan the code on the screen, and get ready to prove you're actually funny.",
     intro: "New round starting now!",
@@ -270,6 +280,7 @@ export class QuippyAudio {
       if (p !== this.personality) this.cancelSpeech();
       this.personality = p;
       try { localStorage.setItem("quippy_narrator", p); } catch {}
+      this._syncVoiceSession();
     }
   }
 
@@ -459,6 +470,20 @@ export class QuippyAudio {
 
   setVoiceSession(room, token) {
     this._voiceSession = room && token ? { room, token } : {};
+    this._syncVoiceSession();
+  }
+
+  _serverVoice() {
+    return this.personality === "custom" || this.personality === "gamer" ? this.personality : null;
+  }
+
+  _syncVoiceSession() {
+    if (!this._voiceSession.room) return;
+    const payload = { ...this._voiceSession, voice: this._serverVoice() || "browser" };
+    // Serialize updates so a quick selector change cannot leave the wrong prefetch voice.
+    this._voiceSync = (this._voiceSync || Promise.resolve()).catch(() => {}).then(() =>
+      fetch("/api/voice/session", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)}).catch(() => {})
+    );
   }
 
   async speakText(text, seqToken = null) {
@@ -469,7 +494,8 @@ export class QuippyAudio {
     this.onSubtitle(raw);
     if (!this.enabled || this.muted) return;
 
-    if (this.personality !== "custom") {
+    const voice = this._serverVoice();
+    if (!voice) {
       await this._speakBrowser(spoken);
       return;
     }
@@ -478,18 +504,19 @@ export class QuippyAudio {
       const ttsRes = await fetch("/api/voice/speak", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: spoken, ...this._voiceSession }),
+        body: JSON.stringify({ text: spoken, voice, ...this._voiceSession }),
       });
-      if (token !== this._speechSeqToken || this.muted || this.personality !== "custom") return;
+      if (token !== this._speechSeqToken || this.muted || this.personality !== voice) return;
       if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
         const played = await this._playAudioResponse(ttsRes);
         if (played) return;
       }
     } catch {}
 
-    if (token !== this._speechSeqToken || this.muted || this.personality !== "custom") return;
-    console.warn("My Voice synthesis unavailable. Check the Quippy server and voice setup.");
-    this.onSubtitle(raw + " [My Voice unavailable — check voice setup]");
+    if (token !== this._speechSeqToken || this.muted || this.personality !== voice) return;
+    const label = voice === "custom" ? "My Voice" : "Gaming commentator";
+    console.warn(label + " synthesis unavailable. Check the Quippy server and voice setup.");
+    this.onSubtitle(raw + " [" + label + " unavailable — check voice setup]");
   }
 
   async speakSequence(lines, { delayMs = 220, waitForCue = false } = {}) {
@@ -529,8 +556,9 @@ export class QuippyAudio {
     if (line) this.onSubtitle(line);
     if (!this.enabled || this.muted) return;
 
+    const voice = this._serverVoice();
     const p = (async () => {
-      if (this.personality === "custom") {
+      if (voice === "custom") {
         try {
           const res = await fetch(`/api/voice/cues/${encodeURIComponent(cue)}?t=${Date.now()}`, { cache: "no-store" });
           if (res.ok && (res.headers.get("content-type") || "").startsWith("audio/")) {
@@ -541,13 +569,16 @@ export class QuippyAudio {
           this._setDucked(false);
         }
 
+      }
+      if (voice) {
         if (line) {
           try {
             const ttsRes = await fetch("/api/voice/speak", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ text: normalizeForSpeech(line), cue, ...this._voiceSession }),
+              body: JSON.stringify({ text: normalizeForSpeech(line), cue, voice, ...this._voiceSession }),
             });
+            if (this.personality !== voice || this.muted) return;
             if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
               const played = await this._playAudioResponse(ttsRes);
               if (played) return;
@@ -558,8 +589,8 @@ export class QuippyAudio {
         }
       }
 
-      if (this.personality === "custom") {
-        if (line) this.onSubtitle(line + " [My Voice unavailable — check voice setup]");
+      if (voice) {
+        if (line && this.personality === voice) this.onSubtitle(line + " [" + (voice === "custom" ? "My Voice" : "Gaming commentator") + " unavailable — check voice setup]");
         return;
       }
       if (line) await this._speakBrowser(line);

@@ -49,7 +49,11 @@ _POCKET_CACHE: dict[str, Any] = {
     "model": None,
     "state_path": None,
     "voice_state": None,
+    "preset_states": {},
 }
+
+# Stock Pocket TTS speaker, not a recording or clone of a real creator.
+NARRATOR_PRESETS = {"gamer": "javert"}
 
 
 def resolve_voice_state_path(base_dir: Path | None = None) -> Path | None:
@@ -134,13 +138,17 @@ def synthesize_pocket_tts(
     text: str,
     voice_state_path: Path | None = None,
     base_dir: Path | None = None,
+    voice: str = "custom",
 ) -> tuple[bytes, str] | None:
-    """Synthesize speech on CPU using pocket_tts + my_voice.safetensors if both are present."""
+    """Synthesize with the custom voice or an allowlisted stock speaker."""
     clean = text.strip()[:500]
     if not clean:
         return None
-    state_path = voice_state_path or resolve_voice_prompt_path(base_dir=base_dir)
-    if state_path is None or not state_path.is_file():
+    preset = NARRATOR_PRESETS.get(voice)
+    if voice != "custom" and preset is None:
+        return None
+    state_path = None if preset else (voice_state_path or resolve_voice_prompt_path(base_dir=base_dir))
+    if not preset and (state_path is None or not state_path.is_file()):
         _LOG.warning("Custom voice source is missing; check QUIPPY_VOICE_STATE_PATH and QUIPPY_VOICE_REFERENCE_PATH")
         return None
 
@@ -150,25 +158,34 @@ def synthesize_pocket_tts(
         _LOG.exception("Pocket TTS could not be imported; check voice dependencies")
         return None
 
-    resolved_str = str(state_path.resolve())
+    resolved_str = str(state_path.resolve()) if state_path else ""
     try:
         with _POCKET_LOCK:
             model = _POCKET_CACHE["model"]
             if model is None:
                 model = TTSModel.load_model()
                 _POCKET_CACHE["model"] = model
-            stat = state_path.stat()
-            state_key = (resolved_str, stat.st_mtime_ns, stat.st_size)
-            if _POCKET_CACHE["state_path"] != state_key or _POCKET_CACHE["voice_state"] is None:
-                _POCKET_CACHE["voice_state"] = model.get_state_for_audio_prompt(resolved_str)
-                _POCKET_CACHE["state_path"] = state_key
-            voice_state = _POCKET_CACHE["voice_state"]
+                _POCKET_CACHE["preset_states"] = {}
+                _POCKET_CACHE["state_path"] = None
+                _POCKET_CACHE["voice_state"] = None
+            if preset:
+                states = _POCKET_CACHE.setdefault("preset_states", {})
+                if preset not in states:
+                    states[preset] = model.get_state_for_audio_prompt(preset)
+                voice_state = states[preset]
+            else:
+                stat = state_path.stat()
+                state_key = (resolved_str, stat.st_mtime_ns, stat.st_size)
+                if _POCKET_CACHE["state_path"] != state_key or _POCKET_CACHE["voice_state"] is None:
+                    _POCKET_CACHE["voice_state"] = model.get_state_for_audio_prompt(resolved_str)
+                    _POCKET_CACHE["state_path"] = state_key
+                voice_state = _POCKET_CACHE["voice_state"]
             audio = model.generate_audio(voice_state, clean)
             sr = getattr(model, "sample_rate", 24000)
         wav_bytes = _pcm_to_wav_bytes(audio, sample_rate=sr)
         return wav_bytes, "audio/wav"
     except Exception:
-        _LOG.exception("Custom voice synthesis failed for %s", state_path.name)
+        _LOG.exception("Voice synthesis failed for %s", preset or state_path.name)
         return None
 
 
@@ -212,12 +229,13 @@ def synthesize_speech(
     text: str,
     base_dir: Path | None = None,
     config: LocalVoiceTTSConfig | None = None,
+    voice: str = "custom",
 ) -> tuple[bytes, str] | None:
-    """Try Pocket TTS (if installed + my_voice.safetensors present), then QUIPPY_TTS_URL."""
-    pocket = synthesize_pocket_tts(text, base_dir=base_dir)
+    """Try Pocket TTS, then the configured external endpoint for custom voice only."""
+    pocket = synthesize_pocket_tts(text, base_dir=base_dir, voice=voice)
     if pocket is not None:
         return pocket
-    return synthesize_voice_tts(text, config=config)
+    return synthesize_voice_tts(text, config=config) if voice == "custom" else None
 
 
 class LocalAIProvider(Protocol):

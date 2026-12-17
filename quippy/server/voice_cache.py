@@ -59,8 +59,9 @@ class VoiceCache:
     synthesizes a single line at a time. A live caller can join an active
     pre-render rather than rendering it twice.
     """
-    def __init__(self, synth: Callable[[str], Audio | None], *, max_bytes=24*1024*1024, max_jobs=72, ttl=180):
+    def __init__(self, synth: Callable[[str], Audio | None], *, scoped_synth=None, max_bytes=24*1024*1024, max_jobs=72, ttl=180):
         self.synth = synth
+        self.scoped_synth = scoped_synth
         self.max_bytes, self.max_jobs, self.ttl = max_bytes, max_jobs, ttl
         self.cache: OrderedDict[Key, tuple[float, Audio]] = OrderedDict()
         self.pending: OrderedDict[Key, None] = OrderedDict()
@@ -147,7 +148,7 @@ class VoiceCache:
                 continue
             self.active, self.active_waiter = key, waiter
             try:
-                audio = await asyncio.to_thread(self.synth, key[1])
+                audio = await asyncio.to_thread(self.scoped_synth, key[0], key[1]) if self.scoped_synth else await asyncio.to_thread(self.synth, key[1])
             except Exception:
                 _LOG.exception("Narration pre-render failed")
                 audio = None
