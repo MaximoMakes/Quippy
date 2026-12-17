@@ -14,7 +14,7 @@ COPY requirements.txt requirements-voice.txt ./
 RUN python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
     && python -m pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt -r requirements-voice.txt \
     && python -m pip check \
-    && python -c 'from pocket_tts import TTSModel; import torch; print("Pocket TTS installed; CUDA build:", torch.version.cuda); assert torch.version.cuda is None'
+    && python -c 'from pocket_tts import TTSModel; from tokenizers import Tokenizer; assert hasattr(Tokenizer, "get_vocab_size"), "Incompatible tokenizers API"; import torch; print("Pocket TTS installed; CUDA build:", torch.version.cuda); assert torch.version.cuda is None'
 
 COPY pyproject.toml README.md ./
 COPY quippy ./quippy
