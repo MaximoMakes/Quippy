@@ -1,0 +1,40 @@
+name: Live voice smoke test
+on:
+  push:
+    branches: [test/live-voice-smoke]
+permissions:
+  contents: read
+jobs:
+  speech:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test production speech endpoint
+        run: |
+          python3 - <<'PY'
+          import urllib.request, json, io, wave, array, time
+          url = "https://quippy-production-d899f511.up.railway.app/api/voice/speak"
+          text = "Welcome to Quippy, big fella. Three raccoons in a trench coat."
+          req = urllib.request.Request(url, data=json.dumps({"text":text}).encode(), headers={"Content-Type":"application/json"}, method="POST")
+          start=time.monotonic()
+          with urllib.request.urlopen(req, timeout=150) as res:
+              audio=res.read()
+              print("HTTP:",res.status,"Content-Type:",res.headers.get("Content-Type"),"Bytes:",len(audio),"Seconds:",round(time.monotonic()-start,2))
+          if audio[:4] != b"RIFF":
+              print("Non-WAV response:",audio[:300].decode("utf-8","replace"))
+              raise SystemExit("FAIL: no generated WAV audio")
+          with wave.open(io.BytesIO(audio)) as w:
+              channels, rate, frames, width = w.getnchannels(),w.getframerate(),w.getnframes(),w.getsampwidth()
+              raw=w.readframes(frames)
+          print("Channels:",channels,"Sample rate:",rate,"Frames:",frames,"Duration:",round(frames/rate,2))
+          assert frames>rate//4 and width==2 and channels==1
+          pcm=array.array("h",raw)
+          assert max(map(abs,pcm))>100, "Silent output"
+          print("PASS: non-silent generated WAV")
+          open("quippy-voice-test.wav","wb").write(audio)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quippy-voice-test
+          path: quippy-voice-test.wav
+          retention-days: 3
