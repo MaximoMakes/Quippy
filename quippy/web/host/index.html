@@ -13,12 +13,41 @@
   .player-row { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-radius:10px; background:rgba(255,255,255,0.05); }
   .log { max-height:160px; overflow-y:auto; font-family:monospace; font-size:0.85rem; color:var(--ink-muted); }
   a.btn-link { display:inline-block; text-decoration:none; font-weight:700; border-radius:12px; padding:8px 14px; }
+
+body { max-width:1400px; padding:clamp(16px,3vw,40px); gap:22px; }
+header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
+.host-title { display:flex; flex-direction:column; gap:6px; }
+.host-title .brandmark { font-size:clamp(2rem,4vw,3.6rem); }
+.host-title .eyebrow { letter-spacing:.13em; }
+#dash { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:20px; }
+#dash>section { padding:clamp(16px,2vw,25px); min-width:0; }
+#dash h3 { font-family:var(--display); font-size:1.25rem; letter-spacing:-.04em; display:flex; align-items:center; gap:10px; }
+#dash>section:first-child { border-top:4px solid var(--accent); }
+#dash>section:nth-child(2) { border-top:4px solid var(--mint); }
+#dash>section:nth-child(3) { border-top:4px solid var(--pink); }
+.control-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(115px,1fr)); gap:10px; }
+.control-grid button { min-height:47px; padding:9px; font-size:.9rem; }
+.settings-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.settings-grid label { display:flex; flex-direction:column; gap:5px; font-size:.78rem; color:var(--ink-muted); font-weight:800; }
+.settings-grid select { width:100%; }
+.toggle-group label { display:flex; align-items:center; gap:8px; padding:9px; border:1px solid var(--card-border); border-radius:10px; font-size:.8rem; }
+.toggle-group input { accent-color:var(--mint); width:17px; height:17px; }
+.player-row { background:#17152c; border:1px solid var(--card-border); gap:8px; overflow-wrap:anywhere; min-width:0; }
+#playerList:empty::after { content:"Waiting for players to join…"; display:block; color:var(--ink-muted); padding:16px 0; }
+#voiceCueList { grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr)) !important; gap:12px !important; }
+#voiceCueList .player-row { padding:14px; }
+#voiceCueList button { min-height:34px; }
+.log { background:#121024; padding:12px; border:1px solid var(--card-border); border-radius:12px; max-height:240px; overflow-wrap:anywhere; white-space:pre-wrap; }
+#authBox input { flex:1; }
+#hostTokenIn { font-family:monospace; }
+@media(max-width:800px) { #dash { grid-template-columns:1fr; } .settings-grid { grid-template-columns:1fr; } }
+
 </style>
 </head>
 <body>
 <header class="row" style="justify-content:space-between">
   <div class="row">
-    <h1 style="margin:0;color:var(--accent)">QUIPPY HOST CONTROL</h1>
+    <div class="host-title"><span class="brandmark" aria-label="Quippy">QUIPPY</span><span class="eyebrow">SHOW CONTROL / BACKSTAGE</span></div>
     <span id="roomInfo" class="pill">Connecting...</span>
   </div>
   <div class="row">
@@ -32,16 +61,16 @@
 <div id="authBox" class="card" hidden>
   <h3>Connect to Room</h3>
   <div class="row">
-    <input id="roomCodeIn" placeholder="Room Code" style="text-transform:uppercase;">
-    <input id="hostTokenIn" placeholder="Host Token">
+    <input id="roomCodeIn" aria-label="Room code" placeholder="Room Code" style="text-transform:uppercase;">
+    <input id="hostTokenIn" type="password" aria-label="Host token" placeholder="Host Token">
     <button id="connectHostBtn" type="button">Connect</button>
   </div>
 </div>
 
 <div id="dash" class="grid" hidden>
   <section class="card">
-    <h3 style="margin-top:0">Game Controls</h3>
-    <div class="row" style="margin-bottom:12px">
+    <h3 style="margin-top:0"><span class="section-number" aria-hidden="true">01</span> Game Controls</h3>
+    <div class="control-grid" style="margin-bottom:16px">
       <button id="startBtn" type="button">Start Game</button>
       <button id="pauseBtn" class="quiet" type="button">Pause / Resume</button>
       <button id="extendBtn" class="quiet" type="button">+15s</button>
@@ -50,11 +79,11 @@
       <button id="endBtn" class="danger" type="button">End Game</button>
       <button id="lobbyBtn" class="quiet" type="button">Return Lobby</button>
     </div>
-    <div class="row" style="margin-bottom:10px">
+    <div class="settings-grid" style="margin-bottom:12px">
       <label>Mode: <select id="modeSelect"></select></label>
       <label>Pack: <select id="packSelect"></select></label>
     </div>
-    <div class="row">
+    <div class="row toggle-group">
       <label><input type="checkbox" id="matureToggle"> Include 18+ Packs</label>
       <label><input type="checkbox" id="anonToggle"> Anonymous Results</label>
       <label><input type="checkbox" id="fastToggle"> Fast-Paced</label>
@@ -62,13 +91,13 @@
   </section>
 
   <section class="card">
-    <h3 style="margin-top:0">Players &amp; Moderation</h3>
+    <h3 style="margin-top:0"><span class="section-number" aria-hidden="true">02</span> Players &amp; Moderation</h3>
     <div id="playerList" style="display:flex;flex-direction:column;gap:6px"></div>
   </section>
 
   <section class="card" style="grid-column:1 / -1;">
     <div class="row" style="justify-content:space-between;margin-bottom:10px;">
-      <h3 style="margin:0">Custom Voice Studio (My Voice Narrator)</h3>
+      <h3 style="margin:0"><span class="section-number" aria-hidden="true">03</span> Voice Studio</h3>
       <div class="row">
         <select id="hostNarratorSelect" aria-label="Narrator personality">
           <option value="custom">My Voice (Custom)</option>
@@ -89,12 +118,12 @@
   </section>
 
   <section class="card">
-    <h3 style="margin-top:0">Network Diagnostics</h3>
+    <h3 style="margin-top:0"><span class="section-number" aria-hidden="true">04</span> Network Diagnostics</h3>
     <pre id="diagOut" class="log">Loading...</pre>
   </section>
 
   <section class="card">
-    <h3 style="margin-top:0">Admin Event Log</h3>
+    <h3 style="margin-top:0"><span class="section-number" aria-hidden="true">05</span> Admin Event Log</h3>
     <div id="adminLog" class="log"></div>
   </section>
 </div>

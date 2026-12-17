@@ -21,21 +21,44 @@
   .reconnect-box { border-top:1px solid var(--card-border); padding-top:12px; margin-top:4px; }
   .err { color:var(--warn); font-weight:700; min-height:1.2em; text-align:center; }
   a.btn-link { display:inline-block; text-decoration:none; text-align:center; font-weight:700; border-radius:14px; padding:12px 18px; }
+
+body { padding:clamp(18px,4vw,64px); justify-content:center; }
+.wrap { max-width:1120px; gap:28px; }
+.hero { position:relative; isolation:isolate; padding:32px 8px 18px; }
+.hero::before { content:""; position:absolute; z-index:-1; width:min(90vw,580px); height:200px; left:50%; top:12px; transform:translateX(-50%) rotate(-8deg); background:repeating-conic-gradient(from 10deg,#ffffff09 0 12deg,transparent 12deg 26deg); border-radius:50%; }
+.hero .brandmark { font-size:clamp(4rem,13vw,9rem); margin:14px 0 18px; }
+.hero h1 { margin:0; }
+.tagline { font-size:clamp(1rem,2.4vw,1.4rem); max-width:540px; margin:10px auto 0; }
+.hero-kicker { display:inline-flex; gap:8px; align-items:center; padding:7px 12px; background:#17152c; border:1px solid var(--card-border); border-radius:99px; }
+.hero-kicker::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--pink); box-shadow:0 0 0 4px #ff8eab24; }
+.cards { gap:22px; }
+.menu-card { padding:clamp(20px,3vw,30px); border-top:5px solid var(--mint); gap:22px; }
+.menu-card.host-card { border-top-color:var(--accent); }
+.menu-card h2 { color:var(--ink); font-family:var(--display); font-size:clamp(1.6rem,3vw,2.3rem); letter-spacing:-.05em; }
+.menu-card .stack { gap:12px; }
+.menu-card .section-number { margin-bottom:4px; }
+#joinCode { font-size:1.45rem; font-weight:900; letter-spacing:.12em; }
+#joinGoBtn,#hostCreateBtn { min-height:56px; font-size:1.05rem; }
+.menu-footer { text-align:center; color:var(--ink-muted); font-size:.76rem; letter-spacing:.08em; }
+@media (max-width:740px) { .hero { padding-top:12px; } .wrap { gap:16px; } }
+
 </style>
 </head>
 <body>
 <main class="wrap anim-pop">
   <header class="hero">
-    <h1 class="brand">QUIPPY.</h1>
-    <p class="tagline">Local-network &amp; online multiplayer party games. No apps or accounts required.</p>
+    <div class="hero-kicker eyebrow">THE PARTY STARTS HERE</div>
+    <h1><span class="brandmark">QUIPPY</span></h1>
+    <p class="tagline">Bad jokes. Great company. Questionable decisions.<br>No downloads, no accounts — just bring your phone.</p>
   </header>
 
   <section class="cards">
     <div class="card menu-card">
       <div class="stack">
-        <h2>Join a Game</h2>
+        <span class="section-number" aria-hidden="true">01</span>
+        <h2>I'm playing.</h2>
         <p>Playing on your phone or browser? Enter the 4-letter room code from the TV screen.</p>
-        <input id="joinCode" maxlength="6" placeholder="Room code (e.g. ABCD)" autocomplete="off" style="text-transform:uppercase;text-align:center;">
+        <input id="joinCode" maxlength="6" aria-label="Room code" placeholder="ABCD" autocomplete="off" style="text-transform:uppercase;text-align:center;">
       </div>
       <div class="stack">
         <button id="joinGoBtn" class="mint" type="button">Join as Player / Audience</button>
@@ -43,9 +66,10 @@
       </div>
     </div>
 
-    <div class="card menu-card">
+    <div class="card menu-card host-card">
       <div class="stack">
-        <h2>Host a Game</h2>
+        <span class="section-number" aria-hidden="true">02</span>
+        <h2>I'm hosting.</h2>
         <p>Start a new room, manage players and prompts from your Host Dashboard, and launch the TV Presentation.</p>
         <label style="display:flex;flex-direction:column;gap:6px;font-size:0.9rem;color:var(--ink-muted);">
           Game Mode
@@ -70,6 +94,7 @@
   </section>
 
   <div class="err" id="errBox" role="alert"></div>
+  <footer class="menu-footer">MADE FOR THE BIG SCREEN · PLAY ANYWHERE</footer>
 </main>
 
 <script type="module">

@@ -58,19 +58,76 @@
   .score-meter { flex:1; margin:0 16px; height:12px; background:#ffffff16; border-radius:10px; overflow:hidden; }
   .score-meter i { display:block; background:var(--mint); height:100%; }
   [data-contrast="high"] .ans-card { background:#fff; color:#000; border-color:#000; }
+
+body { gap:12px; padding:clamp(14px,2vw,32px); background:radial-gradient(ellipse at 50% 0%,#554071 0%,transparent 58%),radial-gradient(circle,#ffffff13 1px,transparent 1.5px) 0 0/22px 22px,var(--bg); }
+header { border-bottom:1px solid var(--card-border); flex-wrap:nowrap; align-items:center; padding-bottom:12px; }
+header .brandmark { font-size:clamp(1.8rem,3vw,3rem); }
+.header-meta { justify-content:center; }
+.header-meta .pill { font-size:clamp(.66rem,1vw,.95rem); }
+.stage-tools { position:relative; display:flex; align-items:center; gap:8px; }
+.stage-tools details { position:relative; z-index:8; }
+.stage-tools summary { cursor:pointer; list-style:none; padding:8px 12px; border:1px solid var(--card-border); border-radius:10px; font-weight:900; white-space:nowrap; }
+.stage-tools summary::-webkit-details-marker { display:none; }
+.controls-bar { position:absolute; right:0; top:calc(100% + 8px); width:min(320px,85vw); padding:14px; border:1px solid var(--card-border); border-radius:16px; background:#201b37; box-shadow:0 8px 30px #0008; display:grid; grid-template-columns:1fr 1fr; }
+.controls-bar select,.controls-bar a { grid-column:1/-1; width:100%; }
+#stage { min-height:0; gap:18px; padding:10px 0; }
+.prompt-title { font-family:var(--display); letter-spacing:-.045em; font-size:clamp(1.8rem,4.5vw,4rem); line-height:1.13; overflow-wrap:anywhere; max-width:100%; }
+.matchup-wrap { max-width:1360px; gap:clamp(14px,2.2vh,26px); }
+.vs-grid { grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:clamp(8px,1.5vw,24px); }
+.ans-card { min-height:clamp(150px,30vh,320px); padding:clamp(20px,3vw,44px); border:3px solid var(--dark); border-radius:28px; color:var(--dark); font-family:var(--display); font-size:clamp(1.15rem,2.7vw,2.5rem); letter-spacing:-.025em; overflow-wrap:anywhere; word-break:normal; box-shadow:0 9px 0 #100e20; }
+.ans-card.side-a { background:var(--accent); } .ans-card.side-b { background:var(--mint); }
+.ans-card.winner { outline:4px solid var(--paper); outline-offset:4px; transform:scale(1.015); }
+.ans-card .author-row { font-family:system-ui,sans-serif; letter-spacing:0; border-top:2px dashed #201a3450; padding-top:12px; flex-wrap:wrap; }
+.answer-label { background:var(--dark); color:var(--paper); border-radius:10px; min-width:42px; font-size:1.2rem; }
+.vs-badge { font-size:clamp(.8rem,2vw,1.5rem); border-color:var(--pink); color:var(--pink); padding:12px; }
+.vote-split { height:28px; border:2px solid var(--dark); box-shadow:0 4px 0 #100e20; }
+.vote-split div:first-child { background:var(--accent); }
+.vote-split div:last-child { background:var(--mint); }
+.result-stamp { border:2px solid var(--pink); color:var(--pink); }
+.result-stamp.sweep { background:var(--pink); color:var(--dark); border-color:var(--dark); box-shadow:0 5px 0 #100e20; }
+.lobby-grid { align-items:stretch; max-width:1280px; gap:22px; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); }
+.lobby-grid .card { padding:clamp(16px,2.6vw,32px); }
+.lobby-grid h2 { font-family:var(--display); letter-spacing:-.04em; font-size:clamp(1.4rem,3vw,2.3rem); }
+.player-grid { grid-template-columns:repeat(auto-fit,minmax(112px,1fr)); }
+.player-card { background:#17152c; border-radius:16px; min-height:112px; overflow-wrap:anywhere; }
+.player-card .avatar,.author-row .avatar { border-radius:26%; }
+.qr-box { background:var(--paper); color:var(--dark); border:3px solid var(--dark); }
+.qr-box img { width:clamp(130px,17vw,220px); height:auto; aspect-ratio:1; border-color:var(--dark); }
+.room-code { font-family:var(--display); font-size:clamp(2.6rem,6vw,5.2rem); letter-spacing:.10em; line-height:1; color:var(--dark); background:var(--accent); border-radius:14px; padding:10px 20px; border:2px solid var(--dark); box-shadow:0 4px 0 var(--dark); }
+.join-address { font-size:.85rem; overflow-wrap:anywhere; max-width:100%; }
+.round-splash h1 { font-family:var(--display); font-size:clamp(3rem,11vw,9rem); letter-spacing:-.07em; text-shadow:6px 8px 0 #100e20; transform:rotate(-3deg); }
+.round-splash p { color:var(--paper); }
+.answer-progress { width:min(620px,90vw); height:24px; background:#100e20; border:2px solid var(--card-border); border-radius:99px; margin:22px auto 0; overflow:hidden; }
+.answer-progress i { display:block; background:linear-gradient(90deg,var(--mint),var(--accent)); height:100%; }
+.scoreboard { max-width:900px; }
+.score-row { background:var(--card); border:1px solid var(--card-border); border-radius:16px; box-shadow:0 4px 0 #100e20; gap:8px; text-align:left; overflow-wrap:anywhere; }
+.score-row>span:first-child { min-width:0; }
+.score-row.top { border:2px solid var(--accent); background:#3c3443; }
+.score-meter { min-width:18px; }
+.winner-hero { padding:18px 28px; border:3px solid var(--dark); border-radius:24px; background:var(--accent); color:var(--dark); box-shadow:0 8px 0 #100e20; text-align:center; }
+.winner-hero .eyebrow { color:var(--dark); }
+.winner-hero h2 { font-family:var(--display); letter-spacing:-.055em; font-size:clamp(2rem,6vw,4.5rem); margin:4px 0; overflow-wrap:anywhere; }
+.winner-hero .avatar { border:2px solid var(--dark); }
+.subtitle-bar { font-size:clamp(.9rem,1.5vw,1.25rem); margin:auto auto 0; min-height:24px; max-width:90%; color:var(--paper); }
+.subtitle-bar:not(:empty) { border-radius:12px; background:#100e20df; padding:8px 16px; }
+@media(max-width:860px) { .lobby-grid { grid-template-columns:1fr; } header { flex-wrap:wrap; } }
+@media(max-width:640px) { .vs-grid { grid-template-columns:1fr; gap:12px; } .ans-card { min-height:110px; } .vs-badge { padding:5px; justify-self:center; } .score-meter { display:none; } .header-meta { justify-content:flex-start; } }
+[data-contrast="high"] .ans-card { background:#fff !important; color:#000; }
+
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">QUIPPY.</div>
+  <div class="brandmark" aria-label="Quippy">QUIPPY</div>
   <div class="header-meta">
     <span class="pill accent" id="roomBadge">ROOM ----</span>
     <span class="pill" id="roundBadge">LOBBY</span>
     <span class="pill mint" id="audBadge" hidden>0 AUDIENCE</span>
     <span class="big-timer" id="timerText"></span>
   </div>
-  <div class="controls-bar">
+  <div class="stage-tools">
     <button id="audioBtn" type="button">Enable Audio</button>
+    <details><summary>Show controls ⚙</summary><div class="controls-bar">
     <button id="testVoiceBtn" class="quiet" type="button">Test Voice</button>
     <button id="musicBtn" class="quiet" type="button">Mute Music</button>
     <button id="readAnswersBtn" class="quiet" type="button">Narrate Answers: On</button>
@@ -86,7 +143,7 @@
     <button id="contrastBtn" class="quiet" type="button">High Contrast</button>
     <button id="scaleBtn" class="quiet" type="button">Large Text</button>
     <a id="hostLink" href="/host" target="_blank" style="color:var(--mint);font-weight:700;text-decoration:none;padding:6px 10px;">Host Dashboard ↗</a>
-  </div>
+  </div></details></div>
 </header>
 
 <div class="timer-bar-wrap"><div class="timer-bar-fill" id="timerBar"></div></div>
@@ -297,7 +354,7 @@ function render(s, joinUrl) {
     stage.innerHTML = `
       <div class="lobby-grid anim-pop">
         <div class="card">
-          <h2 style="margin-top:0">Players (${players.length})</h2>
+          <div class="eyebrow">THE CAST</div><h2 style="margin-top:5px">Players (${players.length})</h2>
           <div class="player-grid">
             ${slice.map((p) => `
               <div class="player-card ${p.connected ? "" : "disconnected"}">
@@ -309,10 +366,9 @@ function render(s, joinUrl) {
           ${totalPages > 1 ? `<div style="margin-top:12px"><button id="nextPageBtn" class="quiet">Page ${playerPage+1}/${totalPages} →</button></div>` : ""}
         </div>
         <div class="card qr-box">
-          <h2 style="margin:0">Scan to Join</h2>
-          <img src="/api/qr.svg?url=${encodeURIComponent(joinUrl)}" alt="Join QR Code">
-          <div style="font-size:1.1rem;font-weight:700;word-break:break-all">${esc(joinUrl)}</div>
-          <div class="pill accent" style="font-size:1.2rem">Code: ${esc(s.room)}</div>
+          <div class="eyebrow" style="color:#514662">JOIN THE SHOW</div><div class="room-code">${esc(s.room)}</div>
+          <img src="/api/qr.svg?url=${encodeURIComponent(joinUrl)}" alt="Scan to join the room">
+          <div class="join-address">${esc(joinUrl)}</div>
         </div>
       </div>`;
     const btn = $("nextPageBtn");
@@ -329,7 +385,7 @@ function render(s, joinUrl) {
     stage.innerHTML = `
       <div class="anim-pop">
         <h1 class="prompt-title">${s.finalPrompt ? esc(s.finalPrompt) : "Check your phone for your prompts!"}</h1>
-        <p style="font-size:1.5rem;color:var(--mint)">${s.answeredCount ?? 0} OF ${s.totalWriters ?? players.length} PLAYERS DONE</p>
+        <div class="answer-progress" role="progressbar" aria-label="Players finished" aria-valuenow="${s.answeredCount ?? 0}" aria-valuemax="${Math.max(1,s.totalWriters ?? players.length)}"><i style="width:${Math.min(100,100*(s.answeredCount ?? 0)/Math.max(1,s.totalWriters ?? players.length))}%"></i></div><p class="eyebrow" style="font-size:1rem">${s.answeredCount ?? 0} OF ${s.totalWriters ?? players.length} PLAYERS DONE</p>
       </div>`;
     return;
   }
@@ -407,9 +463,10 @@ function render(s, joinUrl) {
     const best = sorted[0]?.score || 0;
     stage.innerHTML = `
       <div class="scoreboard anim-pop">
-        <h1 class="prompt-title">${s.phase === "winner_celebration" ? "FINAL PODIUM" : "SCOREBOARD"}</h1>
+        <div class="eyebrow">${s.phase === "winner_celebration" ? "THAT'S A WRAP" : "THE STANDINGS"}</div><h1 class="prompt-title">${s.phase === "winner_celebration" ? "FINAL PODIUM" : "SCOREBOARD"}</h1>
+        ${s.phase === "winner_celebration" && sorted.length ? (()=>{const leaders=sorted.filter(p=>p.score===best);return `<div class="winner-hero anim-pop"><div class="eyebrow">${leaders.length>1?"JOINT WINNERS":"TONIGHT'S CHAMPION"}</div><div>${leaders.slice(0,8).map(p=>avatarHtml(p.name,p.color,p.customAvatar,64)).join(" ")}</div><h2>${esc(leaders.map(p=>p.name).join(" & "))}</h2><strong>${best.toLocaleString()} POINTS</strong></div>`;})() : ""}
         ${sorted.map((p, i) => `
-          <div class="score-row ${i === 0 ? "top" : ""}">
+          <div class="score-row ${p.score === best ? "top" : ""}">
             <span class="author-row">${avatarHtml(p.name, p.color, p.customAvatar, 38)}<span>#${i + 1} ${esc(p.name)}</span></span>
             <span class="score-meter" aria-hidden="true"><i style="width:${best > 0 ? Math.round(100*p.score/best) : 0}%"></i></span><span>${p.score.toLocaleString()} pts</span>
           </div>
