@@ -95,6 +95,8 @@ def resolve_public_base_url(request: Request, lan_ip: str, port: int) -> str:
 class CreateRoomReq(BaseModel):
     mode: str = "classic"
     pack: str = "classic_comedy"
+    include_mature: bool = False
+    narrator: str = "custom"
 
 
 class JoinRoomReq(BaseModel):
@@ -261,7 +263,14 @@ def create_app(
 
     @app.post("/api/rooms")
     async def create_room(req: CreateRoomReq, request: Request) -> dict[str, Any]:
-        room, host_tok, pres_tok = manager.create_room(mode_id=req.mode, pack_id=req.pack)
+        if manager.registry.get(req.mode) is None:
+            raise HTTPException(status_code=400, detail="Unknown game mode.")
+        if req.narrator not in ("custom", "gamer", "quipity", "sidekick", "duo", "browser"):
+            raise HTTPException(status_code=400, detail="Unknown narrator.")
+        if req.mode == "classic" and not content.get_prompts_for_pack(req.pack, req.include_mature):
+            raise HTTPException(status_code=400, detail="Choose an available Classic prompt theme.")
+        room, host_tok, pres_tok = manager.create_room(mode_id=req.mode, pack_id=req.pack,
+            include_mature=req.include_mature, narrator_voice=req.narrator)
         lan_ip = detect_lan_ip()
         base_url = resolve_public_base_url(request, lan_ip, port)
         return {

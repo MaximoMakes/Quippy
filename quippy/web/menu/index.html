@@ -87,6 +87,7 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
       </div>
       <div class="stack">
         <button id="hostCreateBtn" type="button">Create Room &amp; Open Host Dashboard</button>
+        <a href="#gameGallerySection" class="btn-link quiet" style="color:var(--ink);border:2px solid var(--card-border);">Browse games and prompt themes ↓</a>
         <div class="row">
           <a href="/presentation" class="btn-link quiet" style="flex:1;color:var(--ink);border:2px solid var(--card-border);font-size:0.9rem;">Quick-Launch Presentation</a>
           <button id="toggleReconnectBtn" class="quiet" type="button" style="flex:1;font-size:0.9rem;">Reconnect Host</button>
@@ -100,7 +101,18 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
     </div>
   </section>
 
-  <section class="card" id="gameGallerySection"><div class="eyebrow">THE QUIPPY COLLECTION</div><h2 style="margin:8px 0">Pick your show.</h2><p style="color:var(--ink-muted)">Choose a game below, then create your room.</p><div id="modeGallery" class="mode-gallery" aria-label="Choose a game"></div></section>
+  <section class="card" id="gameGallerySection"><div class="eyebrow">THE QUIPPY COLLECTION</div><h2 style="margin:8px 0">Pick your show.</h2><p style="color:var(--ink-muted)">Choose a game below, then create your room.</p><div id="modeGallery" class="mode-gallery" aria-label="Choose a game"></div>
+    <div id="classicSetup" class="classic-setup">
+      <div class="eyebrow">CLASSIC QUIPPY · STEP 2</div><h3>Choose your prompt theme</h3><p>Play one theme or mix the whole collection. The rules stay the same.</p>
+      <div id="packGallery" class="pack-gallery" aria-label="Prompt themes"></div>
+      <div class="row"><button type="button" id="randomPack" class="quiet">Surprise me</button><span id="packSummary" aria-live="polite"></span></div>
+    </div>
+    <div class="classic-setup">
+      <div class="eyebrow">YOUR SHOW HOST</div><h3>Choose a narrator</h3>
+      <select id="setupNarrator" aria-label="Narrator"><option value="custom">My Voice (Custom)</option><option value="quipity">Quipity — warm &amp; witty</option><option value="sidekick">Sidekick — clever &amp; deadpan</option><option value="duo">Sidekick &amp; Quipity — co-hosts</option><option value="gamer">Gaming Commentator</option><option value="browser">Browser voice</option></select>
+      <p id="setupSummary" aria-live="polite"></p><button id="galleryCreateBtn" type="button">Create room</button>
+    </div>
+  </section>
   <div class="err" id="errBox" role="alert"></div>
   <section class="card" style="margin-top:16px"><h2>Hall of Fame</h2><button id="statsBtn" class="quiet">Load player statistics</button><div id="statsList"></div></section>
   <footer class="menu-footer">MADE FOR THE BIG SCREEN · PLAY ANYWHERE</footer>
@@ -109,6 +121,37 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
 <script type="module">
 import { mountGallery,modeInfo } from "/shared/mode-gallery.js";
 const $ = (id) => document.getElementById(id);
+let packs=[],selectedPack="all",creating=false;
+const packArt={all:"✦",classic_comedy:"✎",absurdist_humour:"↯",creative_scenarios:"◇",internet_culture:"@",party_social:"★",school_university:"A+",situational_comedy:"?"};
+function renderPacks(){
+  const root=$("packGallery");root.replaceChildren();
+  for(const pack of packs){
+    const tile=document.createElement("button");tile.type="button";tile.className="pack-tile";tile.dataset.pack=pack.id;tile.setAttribute("aria-pressed",String(pack.id===selectedPack));
+    const glyph=document.createElement("span");glyph.className="pack-glyph";glyph.textContent=packArt[pack.id]||"•";
+    const content=document.createElement("span");const title=document.createElement("strong");title.textContent=pack.name;
+    const meta=document.createElement("small");meta.textContent=pack.active+" prompts";content.append(title,meta);tile.append(glyph,content);
+    tile.onclick=()=>{selectedPack=pack.id;updateSetup();};root.append(tile);
+  }
+  updateSetup();
+}
+function updateSetup(){
+  const mode=$("modeSelect").value||"classic",info=modeInfo(mode),pack=packs.find(p=>p.id===selectedPack);
+  $("classicSetup").hidden=mode!=="classic";
+  $("packSummary").textContent=pack?pack.name+" · "+pack.active+" prompts":"Prompt themes loading…";
+  for(const tile of $("packGallery").children)tile.setAttribute("aria-pressed",String(tile.dataset.pack===selectedPack));
+  $("setupSummary").textContent=info[1]+(mode==="classic"&&pack?" · "+pack.name:"")+" · "+$("setupNarrator").selectedOptions[0].textContent;
+  $("galleryCreateBtn").textContent="Host "+info[1];
+  $("galleryCreateBtn").disabled=$("hostCreateBtn").disabled=creating||(mode==="classic"&&!pack);
+}
+async function loadPacks(){
+  try{const res=await fetch("/api/packs");if(!res.ok)throw Error();packs=(await res.json()).packs.filter(p=>p.active>0);
+    if(!packs.some(p=>p.id===selectedPack))selectedPack=packs[0]?.id||"classic_comedy";renderPacks();
+  }catch{$("packSummary").textContent="Unable to load prompt themes. Refresh to try again.";}
+}
+$("randomPack").onclick=()=>{const choices=packs.filter(p=>p.id!=="all");if(choices.length){selectedPack=choices[Math.floor(Math.random()*choices.length)].id;updateSetup();}};
+$("setupNarrator").onchange=updateSetup;
+$("galleryCreateBtn").onclick=()=>$("hostCreateBtn").click();
+updateSetup();
 
 async function loadModes() {
   try {
@@ -124,6 +167,8 @@ async function loadModes() {
     mountGallery($("modeGallery"),sel,data.modes||[],id=>{
       const info=modeInfo(id);$("chosenMode").textContent=info[1]+" — "+info[2];
       $("hostCreateBtn").textContent="Host "+info[1];
+      updateSetup();
+      if(id==="classic")$("classicSetup").scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
     });
   } catch {}
 }
@@ -139,13 +184,14 @@ $("joinCode").addEventListener("keydown", (e) => {
 
 $("hostCreateBtn").onclick = async () => {
   $("errBox").textContent = "";
-  $("hostCreateBtn").disabled = true;
+  if(creating)return;
+  creating=true;updateSetup();
   try {
     const mode = $("modeSelect").value || "classic";
     const res = await fetch("/api/rooms", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode, pack: "classic_comedy" }),
+      body: JSON.stringify({ mode, pack: mode==="classic"?selectedPack:"classic_comedy", narrator:$("setupNarrator").value }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Could not create room.");
@@ -157,7 +203,7 @@ $("hostCreateBtn").onclick = async () => {
     location.href = `/host?room=${encodeURIComponent(data.room_code)}&token=${encodeURIComponent(data.host_token)}`;
   } catch (err) {
     $("errBox").textContent = err.message || "Failed to create room.";
-    $("hostCreateBtn").disabled = false;
+    creating=false;updateSetup();
   }
 };
 
@@ -177,6 +223,7 @@ $("reHostBtn").onclick = () => {
 
 $("statsBtn").onclick=async()=>{try{const res=await fetch("/api/stats");if(!res.ok)throw Error("Unavailable");const d=await res.json();const box=$("statsList");box.replaceChildren();for(const r of (d.leaderboard||[]).slice(0,20)){const line=document.createElement("p");line.textContent=`${r.name} · ${r.wins}/${r.games_played} wins · ${r.total_points} points · best ${r.best_score}`;box.append(line);}const h=document.createElement("h3");h.textContent="Best quips";box.append(h);for(const r of (d.hall_of_fame||[]).slice(0,10)){const line=document.createElement("p");line.textContent=`${r.prompt} — ${r.answer} (${r.author_name}, ${r.votes} votes)`;box.append(line);}}catch{$("statsList").textContent="Stats unavailable.";}}; 
 loadModes();
+loadPacks();
 </script>
 </body>
 </html>

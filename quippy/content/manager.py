@@ -73,7 +73,7 @@ class ContentManager:
             active = sum(
                 1
                 for e in self.prompts.get(pid, [])
-                if e.enabled and (include_mature or e.rating != "mature")
+                if e.enabled and e.mode == "classic" and (include_mature or e.rating != "mature")
             )
             out.append(
                 {
@@ -83,27 +83,35 @@ class ContentManager:
                     "active": active,
                     "total": len(self.prompts.get(pid, [])),
                     "license": m.license,
+                    "description": m.description,
                 }
             )
+        mixed = self.get_prompts_for_pack("all", include_mature)
+        if mixed:
+            out.insert(0, {"id": "all", "name": "All Classic themes", "rating": "family",
+                           "active": len(mixed), "total": len(mixed),
+                           "description": "A shuffled, deduplicated mix of every eligible Classic prompt pack."})
         return out
 
     def get_prompts_for_pack(
         self, pack_id: str, include_mature: bool = False, mode: str = "classic"
     ) -> list[str]:
-        if pack_id == "all":
-            pool: list[PromptEntry] = []
-            for entries in self.prompts.values():
-                pool.extend(entries)
-        else:
-            pool = self.prompts.get(pack_id, [])
-
-        return [
-            e.text
-            for e in pool
-            if e.enabled
-            and (include_mature or e.rating != "mature")
-            and (e.mode == mode or mode == "any")
-        ]
+        pool: list[PromptEntry] = []
+        for pid in (self.prompts if pack_id == "all" else [pack_id]):
+            manifest = self.manifests.get(pid)
+            if manifest and manifest.rating == "mature" and not include_mature:
+                continue
+            pool.extend(self.prompts.get(pid, []))
+        seen = set()
+        result = []
+        for e in pool:
+            if not e.enabled or (not include_mature and e.rating == "mature") or (e.mode != mode and mode != "any"):
+                continue
+            key = " ".join(e.text.casefold().split())
+            if key and key not in seen:
+                seen.add(key)
+                result.append(e.text)
+        return result
 
     def total_prompt_count(self) -> int:
         return sum(len(v) for v in self.prompts.values())

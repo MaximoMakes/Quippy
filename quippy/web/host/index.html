@@ -71,7 +71,8 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
 <div id="dash" class="grid" hidden>
   <section class="card">
     <h3 style="margin-top:0"><span class="section-number" aria-hidden="true">01</span> Game Controls</h3>
-    <div class="control-grid" style="margin-bottom:16px">
+    <p id="roomReady" role="status"></p><button id="copyJoinBtn" class="quiet" type="button">Copy player join link</button>
+    <div class="control-grid" style="margin:12px 0 16px">
       <button id="startBtn" type="button">Start Game</button>
       <button id="pauseBtn" class="quiet" type="button">Pause / Resume</button>
       <button id="extendBtn" class="quiet" type="button">+15s</button>
@@ -82,11 +83,11 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
     </div>
     <div class="settings-grid" style="margin-bottom:12px">
       <label>Mode: <select id="modeSelect"></select></label>
-      <label>Pack: <select id="packSelect"></select></label>
+      <label id="classicPackLabel">Classic prompt theme: <select id="packSelect"></select></label>
     </div>
     <details id="hostModeDetails"><summary>Browse the game collection</summary><div id="hostModeGallery" class="mode-gallery compact"></div></details>
     <div class="row toggle-group">
-      <label><input type="checkbox" id="matureToggle"> Include 18+ Packs</label>
+      <label id="classicMatureLabel"><input type="checkbox" id="matureToggle"> Include 18+ Packs</label>
       <label><input type="checkbox" id="anonToggle"> Anonymous Results</label>
       <label><input type="checkbox" id="fastToggle"> Fast-Paced</label>
     </div>
@@ -222,16 +223,24 @@ function render(s) {
   $("workshopStatus").textContent=s.activePack==="__room_custom__"?"Workshop pack active in this room.":"";
   $("playlistStatus").textContent=(s.playlist||[]).length?`Saved playlist: ${(s.playlist||[]).join(" → ")} · game ${(s.playlistIndex??-1)+1}/${s.playlist.length}`:"No saved playlist";
   $("playlistNext").disabled=!["lobby","winner_celebration"].includes(s.phase)||!s.playlist?.length||(s.playlistIndex??-1)+1>=s.playlist.length;
-  $("packSelect").disabled = s.mode === "player_prompts";
-  $("matureToggle").disabled = s.mode === "player_prompts";
+  const classic=s.mode==="classic";
+  $("classicPackLabel").hidden=!classic;
+  $("classicMatureLabel").hidden=!classic;
+  $("packSelect").disabled=!classic||s.phase!=="lobby";
+  $("matureToggle").disabled=!classic||s.phase!=="lobby";
+  const connected=(s.playerStatuses||[]).filter(p=>p.connected).length;
+  const minimum=s.modes?.find(m=>m.id===s.mode)?.min_players||3;
+  $("roomReady").textContent=s.phase==="lobby"?connected>=minimum?`Ready to start · ${connected} players connected`:`Waiting for ${minimum-connected} more player(s)`:"Game in progress";
+  $("startBtn").disabled=s.phase!=="lobby"||connected<minimum;
 
-  if (s.packs) {
+  if (s.packs && $("packSelect").dataset.key!==JSON.stringify(s.packs)) {
+    $("packSelect").dataset.key=JSON.stringify(s.packs);
     $("packSelect").innerHTML = "";
     for (const p of s.packs) {
       $("packSelect").add(new Option(`${p.name} (${p.active})`, p.id));
     }
-    $("packSelect").value = s.activePack;
   }
+  $("packSelect").value = s.activePack;
 
   $("matureToggle").checked = !!s.includeMature;
   $("anonToggle").checked = !!s.settings?.anonymous_results;
@@ -258,6 +267,7 @@ function render(s) {
   $("adminLog").innerHTML = (s.adminLog || []).map((l) => `<div>${esc(JSON.stringify(l))}</div>`).join("");
 }
 
+$("copyJoinBtn").onclick=async()=>{if(!cur)return;const url=location.origin+"/play?room="+encodeURIComponent(cur.room);try{await navigator.clipboard.writeText(url);$("copyJoinBtn").textContent="Copied!";setTimeout(()=>$("copyJoinBtn").textContent="Copy player join link",1500);}catch{prompt("Copy player join link",url);}};
 $("startBtn").onclick = () => sock.send("start", {});
 $("pauseBtn").onclick = () => sock.send(cur?.paused ? "resume" : "pause", {});
 $("extendBtn").onclick = () => sock.send("extend_time", { ms: 15000 });
@@ -267,7 +277,7 @@ $("endBtn").onclick = () => { if (confirm("End the current game?")) sock.send("e
 $("lobbyBtn").onclick = () => sock.send("return_lobby", {});
 $("modeSelect").onchange = (e) => sock.send("switch_mode", { mode: e.target.value });
 $("packSelect").onchange = (e) => sock.send("select_pack", { pack: e.target.value });
-$("matureToggle").onchange = (e) => sock.send("select_pack", { pack: $("packSelect").value, include_mature: e.target.checked });
+$("matureToggle").onchange = (e) => sock.send("select_pack", { pack: !e.target.checked && cur?.packs?.find(p=>p.id===$("packSelect").value)?.rating==="mature" ? "all" : $("packSelect").value, include_mature: e.target.checked });
 $("anonToggle").onchange = (e) => sock.send("configure", { anonymous_results: e.target.checked });
 $("fastToggle").onchange = (e) => sock.send("configure", { fast_paced: e.target.checked });
 

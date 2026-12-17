@@ -321,7 +321,7 @@ async function boot() {
     const res = await fetch("/api/rooms", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: "classic", pack: "classic_comedy" }),
+      body: JSON.stringify({ mode: "classic", pack: "all" }),
     });
     const data = await res.json();
     roomCode = data.room_code;
@@ -333,15 +333,23 @@ async function boot() {
     joinUrl = `${location.origin}/play?room=${roomCode}`;
   }
 
-  audio.setVoiceSession(roomCode, presToken);
+  let initializedVoice=false;
   $("roomBadge").textContent = `ROOM ${roomCode}`;
   if (hostToken) {
     $("hostLink").href = `/host?room=${encodeURIComponent(roomCode)}&token=${encodeURIComponent(hostToken)}`;
   }
 
   const ws = new QuippySocket(roomCode, presToken, {
-    onState: (s) => render(s, joinUrl),
-    onStatus: status => { if (status === "connected") audio._syncVoiceSession(); },
+    onState: (s) => {
+      if(!initializedVoice){
+        initializedVoice=true;
+        if(s.narratorVoice)audio.setPersonality(s.narratorVoice==="browser"?"professional":s.narratorVoice);
+        $("narratorSelect").value=audio.personality;
+        audio.setVoiceSession(roomCode,presToken);
+      }
+      render(s, joinUrl);
+    },
+    onStatus: status => { if (status === "connected" && initializedVoice) audio._syncVoiceSession(); },
   });
   ws.connect();
 }
@@ -424,7 +432,7 @@ function render(s, joinUrl) {
     stage.innerHTML = `
       <div class="lobby-grid anim-pop">
         <div class="card">
-          <div class="eyebrow">THE CAST</div><h2 style="margin-top:5px">Players (${players.length})</h2>
+          <div class="eyebrow">${esc(s.modeName||mode[1])}${s.packName?" · "+esc(s.packName):""}</div><h2 style="margin-top:5px">Players (${players.length})</h2>
           <div class="player-grid">
             ${slice.map((p) => `
               <div class="player-card ${p.connected ? "" : "disconnected"}">

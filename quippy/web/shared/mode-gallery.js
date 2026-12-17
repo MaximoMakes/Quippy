@@ -1,6 +1,6 @@
 // Shared, local game catalogue. The API remains authoritative about available modes.
 export const MODE_ART = {
- classic:["QUIP!","Classic Quippy","The original comedy showdown.","speech","#655178","#f3d98b"],
+ classic:["QUIP!","Classic Quippy","The original comedy showdown — choose from the entire prompt collection.","speech","#655178","#f3d98b"],
  player_prompts:["YOUR TURN","Player Prompts","You write the questions. Everyone else brings the chaos.","pencil","#466b70","#e6cda0"],
  court_of_quippy:["THE COURT","The Court of Quippy","Absurd cases. Two arguments. One ridiculous verdict.","court","#542c31","#e7c38a"],
  context_collapse:["CONTEXT / COLLAPSE","Context Collapse","Three writers. One spectacular misunderstanding.","chain","#273756","#b9f2bc"],

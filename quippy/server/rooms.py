@@ -78,9 +78,11 @@ class RoomManager:
         pack_id: str = "classic_comedy",
         code: RoomCode | None = None,
         seed: int | None = None,
+        include_mature: bool = False,
+        narrator_voice: str = "custom",
     ) -> tuple[RoomSession, SessionToken, SessionToken]:
         rc = code or self._gen_code()
-        prompts = self.content.get_prompts_for_pack(pack_id, include_mature=False)
+        prompts = self.content.get_prompts_for_pack(pack_id, include_mature=include_mature)
         if mode_id == "classic":
             game: GameMode = ClassicGame(rc, prompts=prompts, clock=self.clock, seed=seed)
         else:
@@ -92,7 +94,8 @@ class RoomManager:
 
         host_tok = self.tokens.issue(rc, Role.HOST, "__host__")
         pres_tok = self.tokens.issue(rc, Role.PRESENTATION, "__presentation__")
-        session = RoomSession(code=rc, game=game, active_pack=pack_id, presentation_token=pres_tok.token)
+        session = RoomSession(code=rc, game=game, active_pack=pack_id, presentation_token=pres_tok.token,
+                              include_mature=include_mature, narrator_voice=narrator_voice)
         self.rooms[rc] = session
         return session, host_tok, pres_tok
 
@@ -143,11 +146,11 @@ class RoomManager:
             return False, "Room not found."
         if room.game.get_phase() != Phase.LOBBY:
             return False, "Change the prompt pack in the lobby."
-        if include_mature is not None:
-            room.include_mature = include_mature
-        prompts = room.custom_prompts if pack_id == "__room_custom__" else self.content.get_prompts_for_pack(pack_id, include_mature=room.include_mature)
+        mature = room.include_mature if include_mature is None else bool(include_mature)
+        prompts = room.custom_prompts if pack_id == "__room_custom__" else self.content.get_prompts_for_pack(pack_id, include_mature=mature)
         if not prompts:
-            return False, "Selected pack has no active prompts."
+            return False, "Selected pack has no active prompts for this content setting."
+        room.include_mature = mature
         room.active_pack = pack_id
         if isinstance(room.game, ClassicGame):
             room.game.set_prompts(prompts)
@@ -228,7 +231,7 @@ class RoomManager:
             d = room.game.project_for_host()
             d["activePack"] = room.active_pack
             d["includeMature"] = room.include_mature
-            d["packs"] = self.content.list_packs(include_mature=True)
+            d["packs"] = self.content.list_packs(include_mature=room.include_mature)
             if room.custom_prompts:
                 d["packs"].append({"id":"__room_custom__","name":"Workshop pack","active":len(room.custom_prompts)})
             d["playlist"] = list(room.playlist)
@@ -237,9 +240,14 @@ class RoomManager:
             d["activeModifiers"] = list(room.active_modifiers)
             d["adminLog"] = room.admin_log[-20:]
             d["presentationToken"] = room.presentation_token
+            d["narratorVoice"] = room.narrator_voice
             return d
         if st.role == Role.PRESENTATION:
             d = room.game.project_for_presentation()
+            d["narratorVoice"] = room.narrator_voice
+            if room.game.mode_id == "classic":
+                manifest = self.content.manifests.get(room.active_pack)
+                d["packName"] = "All Classic themes" if room.active_pack == "all" else "Workshop pack" if room.active_pack == "__room_custom__" else manifest.name if manifest else "Classic"
             d["activeModifiers"] = list(room.active_modifiers)
             if room.game.get_phase() == Phase.WINNER_CELEBRATION:
                 standings = [
