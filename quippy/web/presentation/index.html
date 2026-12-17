@@ -280,7 +280,7 @@ function critter(name, color, size = 54) {
 
 function avatarHtml(name, color, customAvatar, sizePx = 54) {
   const bg = safeColor(color);
-  const inner = /^data:image\\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(customAvatar || "") ? `<img src="${customAvatar}" alt="">` : critter(name, bg, sizePx);
+  const inner = /^data:image[/](?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(customAvatar || "") ? `<img src="${customAvatar}" alt="">` : critter(name, bg, sizePx);
   return `<div class="avatar comic-avatar" style="width:${sizePx}px;height:${sizePx}px">${inner}</div>`;
 }
 
