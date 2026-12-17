@@ -36,8 +36,9 @@ class TestServerNetworking(unittest.TestCase):
     def test_http_routes_qr_and_diagnostics(self) -> None:
         menu = self.client.get("/")
         self.assertEqual(menu.status_code, 200)
-        self.assertIn("Join a Game", menu.text)
-        self.assertIn("Host a Game", menu.text)
+        # Stable functional controls, independent of marketing copy.
+        for control in ("joinCode", "joinGoBtn", "modeSelect", "hostCreateBtn"):
+            self.assertIn(f'id="{control}"', menu.text)
         pres = self.client.get("/presentation")
         self.assertEqual(pres.status_code, 200)
         self.assertIn("Quippy — Presentation", pres.text)
