@@ -106,3 +106,7 @@ Sidekick is a fictional, conversational narrator with dry humor, using the indep
 ### Quippy: Player Prompts
 
 Select this mode to write one original question per player each round. In regular rounds every question is assigned to two other players and every player answers two questions. The Last Lash randomly chooses one submitted question for everyone. Missing regular prompts receive a short built-in fallback; prompt authors remain anonymous. Classic scoring, settings, and narration are reused.
+
+### Show-night features
+
+The Court of Quippy is a two-sided fictional case matchup. Context Collapse and Quippy News Network are three-stage relays with the final writer receiving the chain score. The host can set up a room-local Workshop pack or a playlist (advance between games using the host dashboard). Presentation controls include Sidekick & Quipity co-hosts, three procedural soundtracks, and optional local highlights. Highlight export produces a self-contained HTML file with revealed answers and the original played narration clips, capped at 16 MiB of audio in browser memory. It does not upload media or render videos. Controller themes are per-device. Stats use the existing name-based leaderboard, not verified individual accounts.

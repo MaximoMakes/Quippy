@@ -122,6 +122,20 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
   </section>
 
   <section class="card">
+    <h3>Quippy Workshop</h3>
+    <p>Room-only Classic prompt pack. One prompt per line (up to 200). Import or export JSON locally.</p>
+    <textarea id="workshopText" rows="7" placeholder="An unfortunate name for a restaurant: _____" aria-label="Custom prompts"></textarea>
+    <div class="row"><button id="workshopApply">Use Pack</button><button id="workshopExport" class="quiet">Export</button><button id="workshopImport" class="quiet">Import</button><input type="file" id="workshopFile" accept=".json,application/json" hidden></div>
+    <p id="workshopStatus" aria-live="polite"></p>
+  </section>
+  <section class="card">
+    <h3>Party Playlist</h3>
+    <p>Queue show modes; advance after the game without making a new room.</p>
+    <select id="playlistMode"><option value="classic">Classic</option><option value="player_prompts">Player Prompts</option><option value="court_of_quippy">Court</option><option value="context_collapse">Context Collapse</option><option value="quippy_news">News Network</option></select>
+    <div class="row"><button id="playlistAdd" class="quiet">Add</button><button id="playlistSave">Save Queue</button><button id="playlistClear" class="quiet">Clear</button></div>
+    <p id="playlistList"></p><button id="playlistNext">Next Playlist Game</button><p id="playlistStatus"></p>
+  </section>
+  <section class="card">
     <h3 style="margin-top:0"><span class="section-number" aria-hidden="true">04</span> Network Diagnostics</h3>
     <pre id="diagOut" class="log">Loading...</pre>
   </section>
@@ -139,6 +153,18 @@ import { QuippyAudio } from "/shared/audio.js";
 const $ = (id) => document.getElementById(id);
 let sock = null;
 let cur = null;
+let queueDraft = [];
+function workshopLines(){return $("workshopText").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);}
+$("workshopApply").onclick=()=>{const prompts=workshopLines();if(!prompts.length||prompts.length>200||prompts.some(x=>x.length>180)){ $("workshopStatus").textContent="Enter 1–200 prompts, each at most 180 characters.";return;}sock?.send("set_custom_prompts",{prompts});};
+$("workshopExport").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({name:"Quippy Workshop",prompts:workshopLines()},null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="quippy-pack.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$("workshopImport").onclick=()=>$("workshopFile").click();
+$("workshopFile").onchange=async e=>{const file=e.target.files?.[0];e.target.value="";if(!file)return;try{if(file.size>128000)throw Error("Pack too large.");const data=JSON.parse(await file.text());if(!Array.isArray(data.prompts)||data.prompts.length>200||data.prompts.some(x=>typeof x!=="string"||x.length>180))throw Error("Invalid prompt pack.");$("workshopText").value=data.prompts.join("\n");$("workshopStatus").textContent="Imported locally. Click Use Pack to apply.";}catch(err){$("workshopStatus").textContent=err.message;}};
+const drawQueue=()=>$("playlistList").textContent=queueDraft.join(" → ")||"Empty queue";
+$("playlistAdd").onclick=()=>{if(queueDraft.length<12)queueDraft.push($("playlistMode").value);drawQueue();};
+$("playlistClear").onclick=()=>{queueDraft=[];drawQueue();};
+$("playlistSave").onclick=()=>sock?.send("set_playlist",{modes:queueDraft});
+$("playlistNext").onclick=()=>sock?.send("advance_playlist",{});
+
 
 function esc(s) {
   const d = document.createElement("div");
@@ -186,6 +212,10 @@ function render(s) {
     }
   }
   $("modeSelect").value = s.mode;
+  $("workshopApply").disabled=s.phase!=="lobby"||s.mode!=="classic";
+  $("workshopStatus").textContent=s.activePack==="__room_custom__"?"Workshop pack active in this room.":"";
+  $("playlistStatus").textContent=(s.playlist||[]).length?`Saved playlist: ${(s.playlist||[]).join(" → ")} · game ${(s.playlistIndex??-1)+1}/${s.playlist.length}`:"No saved playlist";
+  $("playlistNext").disabled=!["lobby","winner_celebration"].includes(s.phase)||!s.playlist?.length||(s.playlistIndex??-1)+1>=s.playlist.length;
   $("packSelect").disabled = s.mode === "player_prompts";
   $("matureToggle").disabled = s.mode === "player_prompts";
 

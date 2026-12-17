@@ -43,6 +43,9 @@ class RoomSession:
     recorded_finish: bool = False
     presentation_token: str = ""
     narrator_voice: str = "custom"
+    custom_prompts: list[str] = field(default_factory=list)
+    playlist: list[str] = field(default_factory=list)
+    playlist_index: int = -1
     sockets: dict[str, WebSocket] = field(default_factory=dict)  # token -> WebSocket
     admin_log: list[dict[str, Any]] = field(default_factory=list)
 
@@ -120,7 +123,16 @@ class RoomManager:
             np, _ = new_game.add_player(p.name, player_id=p.id)  # type: ignore[attr-defined]
             if np:
                 np.is_host = p.is_host
+                np.connected = p.connected
+                np.custom_avatar_data = p.custom_avatar_data
+        new_game.spectators = dict(getattr(room.game, "spectators", {}))
+        # IDs from earlier room membership may be non-contiguous.
+        if hasattr(new_game, "_next_id_seq"):
+            ids = [*new_game.players, *new_game.spectators]
+            new_game._next_id_seq = max([new_game._next_id_seq] + [int(str(i).split("_")[-1])+1 for i in ids if str(i).split("_")[-1].isdigit()])
         room.game = new_game
+        if mode_id == "classic" and room.custom_prompts and room.active_pack == "__room_custom__":
+            new_game.set_prompts(room.custom_prompts)
         room.active_modifiers.clear()
         room.recorded_finish = False
         return True, None
@@ -129,15 +141,55 @@ class RoomManager:
         room = self.rooms.get(code)
         if not room:
             return False, "Room not found."
+        if room.game.get_phase() != Phase.LOBBY:
+            return False, "Change the prompt pack in the lobby."
         if include_mature is not None:
             room.include_mature = include_mature
-        prompts = self.content.get_prompts_for_pack(pack_id, include_mature=room.include_mature)
+        prompts = room.custom_prompts if pack_id == "__room_custom__" else self.content.get_prompts_for_pack(pack_id, include_mature=room.include_mature)
         if not prompts:
             return False, "Selected pack has no active prompts."
         room.active_pack = pack_id
         if isinstance(room.game, ClassicGame):
             room.game.set_prompts(prompts)
         return True, None
+
+    def set_custom_prompts(self, room: RoomSession, raw: Any) -> tuple[bool, str | None]:
+        if room.game.get_phase() != Phase.LOBBY or room.game.mode_id != "classic":
+            return False, "Custom packs are for Classic Quippy in the lobby."
+        if not isinstance(raw,list) or not 1 <= len(raw) <= 200 or any(not isinstance(x,str) for x in raw):
+            return False, "Provide 1–200 text prompts."
+        prompts = list(dict.fromkeys(" ".join(x.split()) for x in raw))
+        if any(not x or len(x)>180 for x in prompts):
+            return False, "Each prompt must be 1–180 characters."
+        room.custom_prompts = prompts
+        room.active_pack = "__room_custom__"
+        room.game.set_prompts(prompts)
+        return True,None
+
+    def set_playlist(self, room: RoomSession, modes: Any) -> tuple[bool, str | None]:
+        supported = {"classic","player_prompts","court_of_quippy","context_collapse","quippy_news"}
+        if room.game.get_phase() != Phase.LOBBY:
+            return False,"Configure the playlist in the lobby."
+        if not isinstance(modes,list) or len(modes)>12 or any(not isinstance(m,str) or m not in supported for m in modes):
+            return False,"Select up to 12 supported show modes."
+        room.playlist = list(modes)
+        room.playlist_index = -1
+        return True,None
+
+    def advance_playlist(self, room: RoomSession) -> tuple[bool,str|None]:
+        if room.game.get_phase() not in (Phase.LOBBY,Phase.WINNER_CELEBRATION):
+            return False,"Finish the game before advancing the playlist."
+        if not room.playlist or room.playlist_index+1 >= len(room.playlist):
+            return False,"Playlist complete."
+        if room.game.get_phase()==Phase.WINNER_CELEBRATION:
+            result=room.game.handle_host_command("__host__","return_lobby",{})
+            if not result.ok:
+                return False,result.error
+        idx=room.playlist_index+1
+        ok,err=self.switch_mode(room.code,room.playlist[idx])
+        if ok:
+            room.playlist_index=idx
+        return ok,err
 
     def set_modifiers(self, code: RoomCode, mod_ids: list[str]) -> tuple[bool, str | None]:
         room = self.rooms.get(code)
@@ -177,6 +229,10 @@ class RoomManager:
             d["activePack"] = room.active_pack
             d["includeMature"] = room.include_mature
             d["packs"] = self.content.list_packs(include_mature=True)
+            if room.custom_prompts:
+                d["packs"].append({"id":"__room_custom__","name":"Workshop pack","active":len(room.custom_prompts)})
+            d["playlist"] = list(room.playlist)
+            d["playlistIndex"] = room.playlist_index
             d["modes"] = self.registry.list_modes()
             d["activeModifiers"] = list(room.active_modifiers)
             d["adminLog"] = room.admin_log[-20:]
@@ -255,6 +311,15 @@ class RoomManager:
             and getattr(room.game, "players", {}).get(PlayerId(st.actor_id), None)
             and getattr(room.game, "players", {})[PlayerId(st.actor_id)].is_host
         ):
+            if cmd_type == "set_custom_prompts":
+                ok,err=self.set_custom_prompts(room,payload.get("prompts"))
+                return ok,err,None if ok else "PACK_ERROR"
+            if cmd_type == "set_playlist":
+                ok,err=self.set_playlist(room,payload.get("modes"))
+                return ok,err,None if ok else "PLAYLIST_ERROR"
+            if cmd_type == "advance_playlist":
+                ok,err=self.advance_playlist(room)
+                return ok,err,None if ok else "PLAYLIST_ERROR"
             if cmd_type == "switch_mode":
                 ok, err = self.switch_mode(room.code, str(payload.get("mode", "classic")))
                 if ok:

@@ -104,6 +104,7 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
   </section>
 
   <div class="err" id="errBox" role="alert"></div>
+  <section class="card" style="margin-top:16px"><h2>Hall of Fame</h2><button id="statsBtn" class="quiet">Load player statistics</button><div id="statsList"></div></section>
   <footer class="menu-footer">MADE FOR THE BIG SCREEN · PLAY ANYWHERE</footer>
 </main>
 
@@ -170,6 +171,7 @@ $("reHostBtn").onclick = () => {
   location.href = `/host?room=${encodeURIComponent(room)}&token=${encodeURIComponent(token)}`;
 };
 
+$("statsBtn").onclick=async()=>{try{const res=await fetch("/api/stats");if(!res.ok)throw Error("Unavailable");const d=await res.json();const box=$("statsList");box.replaceChildren();for(const r of (d.leaderboard||[]).slice(0,20)){const line=document.createElement("p");line.textContent=`${r.name} · ${r.wins}/${r.games_played} wins · ${r.total_points} points · best ${r.best_score}`;box.append(line);}const h=document.createElement("h3");h.textContent="Best quips";box.append(h);for(const r of (d.hall_of_fame||[]).slice(0,10)){const line=document.createElement("p");line.textContent=`${r.prompt} — ${r.answer} (${r.author_name}, ${r.votes} votes)`;box.append(line);}}catch{$("statsList").textContent="Stats unavailable.";}}; 
 loadModes();
 </script>
 </body>
