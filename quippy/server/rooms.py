@@ -12,6 +12,7 @@ from fastapi import WebSocket
 from quippy.content.manager import ContentManager
 from quippy.core.classic import ClassicGame, ClassicSettings
 from quippy.core.player_prompts import PlayerPromptGame
+from quippy.core.show_modes import CourtGame, RelayGame, NewsGame
 from quippy.core.clock import Clock, MonotonicClock
 from quippy.core.mode import GameMode, ModeRegistry
 from quippy.core.modes_extra import ALL_EXTRA_MODES
@@ -25,6 +26,8 @@ def build_default_registry() -> ModeRegistry:
     reg = ModeRegistry()
     reg.register(ClassicGame)
     reg.register(PlayerPromptGame)
+    for cls in (CourtGame, RelayGame, NewsGame):
+        reg.register(cls)
     for cls in ALL_EXTRA_MODES:
         reg.register(cls)
     return reg

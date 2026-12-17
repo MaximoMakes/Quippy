@@ -118,7 +118,8 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
 
 <main id="screen-writePrompt" class="screen" hidden>
   <div class="status-line"><span class="pill accent">WRITE A PROMPT</span><span id="writePromptTimer"></span></div>
-  <h2 style="margin:0">You're the question writer!</h2>
+  <h2 id="writePromptTitle" style="margin:0">You're the question writer!</h2>
+  <p id="writePromptContext" class="card" style="white-space:pre-wrap" hidden></p>
   <p id="writePromptHelp" style="margin:0">Write a question or a fill-in-the-blank for other players to answer.</p>
   <textarea id="writePromptInput" rows="4" maxlength="180" aria-label="Your custom prompt" placeholder="The worst thing to hear from your dentist: _____"></textarea>
   <div class="status-line"><span id="writePromptCount">0 / 180</span></div>
@@ -334,12 +335,16 @@ function renderState(s) {
     $("writePromptTimer").textContent = `${s.secs}s`;
     $("writePromptInput").maxLength = s.maxPromptLength || 180;
     $("writePromptCount").textContent = `${$("writePromptInput").value.length} / ${s.maxPromptLength || 180}`;
-    $("writePromptHelp").textContent = s.finalRound ? "Write a question. One submitted question will be chosen for the Last Lash!" : "Write a question or a fill-in-the-blank for two other players to answer.";
+    $("writePromptTitle").textContent = s.writeTitle || "You're the question writer!";
+    $("writePromptContext").hidden = !s.writeContext;
+    $("writePromptContext").textContent = s.writeContext || "";
+    $("writePromptInput").placeholder = s.writeTitle ? "Your line goes here…" : "The worst thing to hear from your dentist: _____";
+    $("writePromptHelp").textContent = s.writeHelp || (s.finalRound ? "Write a question. One submitted question will be chosen for the Last Lash!" : "Write a question or a fill-in-the-blank for two other players to answer.");
     return;
   }
   if (s.screen === "answer") {
     show("answer");
-    $("ansTag").textContent = s.finalRound ? "LAST LASH" : `ROUND ${s.roundNum} · PROMPT ${s.promptNumber || 1}/${s.promptTotal || 2}`;
+    $("ansTag").textContent = s.writingRole || (s.finalRound ? "LAST LASH" : `ROUND ${s.roundNum} · PROMPT ${s.promptNumber || 1}/${s.promptTotal || 2}`);
     $("ansTimer").textContent = `${s.secs}s`;
     $("promptText").textContent = s.prompt || "";
     const isDoodle = s.mode === "doodle_duel";

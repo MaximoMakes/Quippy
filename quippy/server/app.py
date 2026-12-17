@@ -177,7 +177,7 @@ def create_app(
                     room.game.set_narration_enabled(False)
                 room.game.tick()
                 timer_changed = False
-                if room.game.mode_id == "player_prompts":
+                if isinstance(room.game, ClassicGame):
                     timer = (room.game.phase_serial, room.game.remaining_ms() // 1000)
                     timer_changed = last_prompt_mode_timer.get(room.code) != timer
                     last_prompt_mode_timer[room.code] = timer

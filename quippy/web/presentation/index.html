@@ -423,7 +423,7 @@ function render(s, joinUrl) {
 
   if (s.phase === "prompt_writing") {
     const count = s.promptCount || 0, total = s.promptTotal || 0;
-    stage.innerHTML = `<div class="round-splash anim-pop"><div class="pill accent">PLAYER PROMPTS · ROUND ${s.roundNum}</div><h1>YOU WRITE THE QUESTIONS!</h1><p>${s.isFinalRound ? "One player-written prompt will be chosen for the Last Lash." : "Write one funny prompt on your phone. Two other players will answer it."}</p>
+    stage.innerHTML = `<div class="round-splash anim-pop"><div class="pill accent">${esc(s.modeName || "PLAYER PROMPTS")} · ROUND ${s.roundNum}</div><h1>${esc(s.writeTitle || "YOU WRITE THE QUESTIONS!")}</h1><p>${esc(s.writeHelp || (s.isFinalRound ? "One player-written prompt will be chosen for the Last Lash." : "Write one funny prompt on your phone. Two other players will answer it."))}</p>
       <div class="answer-progress" role="progressbar" aria-label="Prompts submitted" aria-valuenow="${count}" aria-valuemax="${Math.max(1,total)}"><i style="width:${Math.min(100,100*count/Math.max(1,total))}%"></i></div><p class="eyebrow">${count} OF ${total} PROMPTS LOCKED IN</p></div>`;
     return;
   }
@@ -456,7 +456,7 @@ function render(s, joinUrl) {
         <div class="speech-frame">
           <svg class="speech-paper" viewBox="0 0 480 300" preserveAspectRatio="none" aria-hidden="true"><path d="${side==="A"?"M8 8 L471 5 473 247 110 253 64 293 75 251 7 252Z":"M8 5 L470 9 474 252 405 251 417 291 366 251 7 247Z"}" fill="#fffdf4" stroke="#171320" stroke-width="8" stroke-linejoin="round"/><path d="${side==="A"?"M19 19 L461 17 462 236 104 241 82 266 88 241 18 241Z":"M19 17 L460 20 463 241 392 240 400 265 373 240 18 236Z"}" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>
           <div class="speech-content"><div class="comic-answer">${esc(m[side.toLowerCase()])}</div>${isRev?`<div class="comic-author">${esc(name)}<small>+${m["points"+side]} points</small></div>`:""}</div>
-          ${isRev?`<div class="percent-seal ${won&&m.landslide?"burst":""}">${percent}%</div>`:`<span class="comic-side-label">${side}</span>`}
+          ${isRev?`<div class="percent-seal ${won&&m.landslide?"burst":""}">${percent}%</div>`:`<span class="comic-side-label">${esc(m["role"+side] || side)}</span>`}
           ${isRev?`<div class="speech-character">${avatarHtml(name,color,m["authorAvatar"+side],86)}</div>`:""}
         </div>
       </div>`;
@@ -474,7 +474,7 @@ function render(s, joinUrl) {
     const entries = s.finalEntries || [];
     stage.innerHTML = `
       <div class="matchup-wrap anim-pop">
-        <div class="pill accent">THE LAST LASH · TRIPLE POINTS</div>
+        <div class="pill accent">${s.relayMode ? esc(s.modeName) : "THE LAST LASH · TRIPLE POINTS"}</div>
         <h1 class="prompt-title">${esc(s.finalPrompt)}</h1>
         <div class="scoreboard">
           ${entries.map((e) => `
