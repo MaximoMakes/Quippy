@@ -26,7 +26,6 @@ from quippy.paths import package_dir, runtime_root, prepare_packs
 from .auth import RateLimiter
 from .qr import qr_svg
 from .rooms import RoomManager
-from quippy.core.classic import ClassicGame
 from .voice_cache import VoiceCache, future_lines, round_scope, cue_scope, speech_text
 from .narrator_lines import NARRATOR_LINES, CUE_ORDER
 from .narrator_lines import REACTIONS
@@ -589,7 +588,7 @@ def create_app(
         finally:
             if room.sockets.get(token) is websocket:
                 room.sockets.pop(token, None)
-            if st.role == Role.PRESENTATION and token not in room.sockets :
+            if st.role == Role.PRESENTATION and token not in room.sockets:
                 room.game.set_narration_enabled(False)
                 refresh_voice_queue()
                 await manager.broadcast_room(room)

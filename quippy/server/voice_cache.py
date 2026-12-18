@@ -40,7 +40,11 @@ def future_lines(game, duo_speaker: str | None = None) -> list[str]:
     phase = game.phase.value
     if hasattr(game, "_narration_lines"):
         sequence=game._narration_lines() or []
-        return list(dict.fromkeys(speech_text(line) for i,line in enumerate(sequence) if line and (not duo_speaker or duo_speaker==("sidekick" if i%2==0 else "quipity"))))
+        planned=[speech_text(line) for i,line in enumerate(sequence) if line and (not duo_speaker or duo_speaker==("sidekick" if i%2==0 else "quipity"))]
+        # Cinema's completed acts are already final; pre-render them quietly while the next act is written.
+        if game.mode_id=="absolute_cinema" and phase=="answering":
+            planned.extend(speech_text(line) for script in game.scripts for act in script["acts"] for line in act if line)
+        return list(dict.fromkeys(planned))
     if phase == "prompt_writing":
         # Prepare submitted questions privately, before the assignments are made.
         # The round scope stays stable when the selected matchups are populated.

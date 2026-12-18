@@ -489,7 +489,7 @@ function renderState(s) {
         if(opt.drawing && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(opt.drawing)){
           const img=document.createElement("img");img.src=opt.drawing;img.alt="Submitted drawing";img.style.cssText="display:block;width:100%;max-height:220px;object-fit:contain;background:white;border-radius:8px";btn.append(img);
         }else{
-          btn.textContent=opt.text;
+          btn.textContent=opt.parts?.length ? (s.mode==="absolute_cinema"?opt.text:"") : opt.text;
           if(opt.parts?.length)opt.parts.forEach((part,i)=>{
             const section=document.createElement("div");section.className="relay-part compact";
             const label=document.createElement("small");label.textContent=opt.labels?.[i]||"";

@@ -403,6 +403,7 @@ function render(s, joinUrl) {
   const mode=applyMode(s.mode);
   $("showModeLabel").textContent=s.mode==="classic"?"":mode[0];
   if ($("captureReel").checked) reel.observe(s);
+  audio.allowBrowserFallback=Boolean(s.extraMode);
   audio.onPhaseChange(s.phase, { landslide: s.matchup?.landslide, managed: true });
   maybeNarrateAnswers(s);
   const timedPhase = s.phase === "prompt_writing" || s.phase === "answering" || s.phase === "voting" || s.phase === "final_answering" || s.phase === "final_voting";

@@ -752,13 +752,7 @@ class AbsoluteCinemaGame(_BasePartyMode):
                 lines.append(f"Film {i+1}. {script['seed']}")
                 for j,act in enumerate(script["acts"]):
                     lines.append(self.ACTS[j]+".")
-                    # Combine short lines without truncating the actual player script.
-                    chunk=""
-                    for line in act:
-                        if chunk and len(chunk)+len(line)+2>350:
-                            lines.append(chunk);chunk=""
-                        chunk=(chunk+" "+line).strip()
-                    if chunk:lines.append(chunk)
+                    lines.extend(act)
             lines.append(self.vote_title)
             return lines
         return super()._narration_lines()

@@ -565,7 +565,10 @@ export class QuippyAudio {
     if (token !== this._speechSeqToken || this.muted || this.personality !== personality) return;
     const label = voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : "Gaming commentator";
     console.warn(label + " synthesis unavailable. Check the Quippy server and voice setup.");
-    this.onSubtitle(raw + " [" + label + " unavailable — check voice setup]");
+    if(this.allowBrowserFallback && "speechSynthesis" in window){
+      this.onSubtitle(raw + " [device voice fallback]");
+      await this._speakBrowser(spoken);
+    } else this.onSubtitle(raw + " [" + label + " unavailable — check voice setup]");
   }
 
   async speakSequence(lines, { delayMs = 220, waitForCue = false } = {}) {
