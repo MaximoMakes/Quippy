@@ -160,6 +160,7 @@ import { mountGallery,syncGallery,modeInfo,applyMode } from "/shared/mode-galler
 const $ = (id) => document.getElementById(id);
 const hostAudio = new QuippyAudio();
 let sock = null;
+let initialPreviewVoice = false;
 let cur = null;
 let queueDraft = [];
 function workshopLines(){return $("workshopText").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);}
@@ -193,6 +194,7 @@ async function loadDiag() {
 $("refreshDiagBtn").onclick=()=>loadDiag().catch(()=>{$("diagOut").textContent="Diagnostics unavailable";});
 
 function connect(room, token) {
+  initialPreviewVoice=false;
   hostAudio.setVoiceSession(room,token,true);
   $("authBox").hidden = true;
   $("dash").hidden = false;
@@ -215,6 +217,7 @@ function connect(room, token) {
 function render(s) {
   cur = s;
   applyMode(s.mode);
+  if(!initialPreviewVoice && s.narratorVoice){initialPreviewVoice=true;hostAudio.setPersonality(s.narratorVoice==="browser"?"professional":s.narratorVoice);$("hostNarratorSelect").value=hostAudio.personality;}
   $("roomInfo").textContent = `Room ${s.room} • ${modeInfo(s.mode)[1]}`;
   $("phasePill").textContent = s.phase.toUpperCase();
   $("timerPill").textContent = s.paused ? `PAUSED (${s.secs}s)` : `${s.secs}s`;

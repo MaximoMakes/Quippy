@@ -40,7 +40,7 @@ class StaticVoice:
         # Stable slots: new model/settings overwrite old recordings instead of growing disk usage.
         slot = voice+"_"+STATIC_SLOTS[voice][text]
         values = [self.revision,self.model_version,voice,text,str(provider._speech_temperature()),str(provider._speech_steps()),
-                  os.environ.get("QUIPPY_VOICE_CACHE_REVISION","1")]
+                  os.environ.get("QUIPPY_VOICE_CACHE_REVISION","1"), os.environ.get("QUIPPY_NATIVE_TTS_PATH",""), os.environ.get("QUIPPY_NATIVE_TTS_LANGUAGE","")]
         if voice == "custom" or voice in provider.REFERENCE_NARRATORS:
             path=provider.resolve_voice_prompt_path(self.base_dir) if voice == "custom" else provider.resolve_narrator_reference(voice, self.base_dir)
             if path is not None:

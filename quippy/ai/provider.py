@@ -164,6 +164,9 @@ def resolve_voice_prompt_path(base_dir: Path | None = None) -> Path | None:
 
 def is_pocket_tts_ready(base_dir: Path | None = None) -> bool:
     """Configuration hint; does not guarantee that model weights are accessible."""
+    from . import native_voice
+    if native_voice.configured():
+        return native_voice.ready()
     try:
         return resolve_voice_prompt_path(base_dir) is not None and importlib.util.find_spec("pocket_tts") is not None
     except (ImportError, ValueError):
@@ -413,6 +416,16 @@ def synthesize_speech(
     voice: str = "custom",
 ) -> tuple[bytes, str] | None:
     """Try Pocket TTS, then the configured external endpoint for custom voice only."""
+    from . import native_voice
+    if native_voice.configured():
+        speaker = (resolve_voice_prompt_path(base_dir) if voice == "custom" else
+                   NARRATOR_PRESETS.get(voice) or resolve_narrator_reference(voice, base_dir))
+        clean = prepare_spoken_text(text.strip()[:500])
+        audio = native_voice.synthesize(clean, speaker) if clean else None
+        if audio and _plausible_speech(audio[0], clean):
+            return (_shape_quipity(audio[0]), audio[1]) if voice == "quipity" else audio
+        # Never silently load PyTorch inside a constrained native deployment.
+        return synthesize_voice_tts(text, config=config) if voice == "custom" else None
     pocket = synthesize_pocket_tts(text, base_dir=base_dir, voice=voice)
     if pocket is not None:
         return pocket

@@ -338,7 +338,7 @@ def create_app(
             "standard_audio": standard_audio.snapshot(),
             "process_cpu_average_cores": round((time.process_time()-boot_cpu)/max(.001,time.monotonic()-boot_wall),3),
             "voice_threads": os.environ.get("QUIPPY_TTS_THREADS","auto"),
-            "voice_backend": "remote" if remote_config() else "pocket-tts",
+            "voice_backend": "remote" if remote_config() else "pocket-tts-native" if os.environ.get("QUIPPY_NATIVE_TTS_PATH") else "pocket-tts",
             "process_rss_mb": process_rss_mb(),
             "lan_security_note": "LAN HTTP sessions do not provide transport encryption; deploy behind TLS (Render/Fly/Railway/reverse proxy) for public internet hosting.",
         }
