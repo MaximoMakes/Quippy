@@ -44,6 +44,14 @@ class ModeRegression(unittest.TestCase):
         self.assertTrue(g.handle_player_command(p.id,"final_vote",{"picks":[idx],"n":state["n"]}).ok)
         self.assertFalse(g.handle_player_command(p.id,"final_vote",{"picks":[idx],"n":state["n"]}).ok)
         self.assertEqual(len(g.final_entries[idx].votes),1)
+    def test_extra_host_projection_has_ready_players(self):
+        g=DoodleDuelGame(RoomCode("TEST"))
+        for i in range(3):g.add_player(f"Player {i}")
+        out=g.project_for_host()
+        self.assertEqual(len(out["playerStatuses"]),3)
+        self.assertTrue(all(p["connected"] and p["status"]=="ready" for p in out["playerStatuses"]))
+        self.assertTrue(g.handle_host_command("__host__","start",{}).ok)
+        self.assertTrue(all(p["status"]=="writing" for p in g.project_for_host()["playerStatuses"]))
     def test_draw_projects_images_not_metadata(self):
         g,players=self.setup(DoodleDuelGame)
         self.assertFalse(g.handle_player_command(players[0].id,"answer",{"drawing":"data:text/html,<script>"}).ok)

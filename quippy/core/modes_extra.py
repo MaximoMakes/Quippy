@@ -126,7 +126,7 @@ class _BasePartyMode(GameMode):
 
     def set_player_connected(self, pid, connected):
         if pid in self.players:
-            self.players[pid].connected = connected
+            self.players[pid].connected = connected and not self.players[pid].banned
             if not connected and self.players[pid].is_host:
                 candidates = self.connected_players()
                 if candidates:
@@ -317,6 +317,22 @@ class _BasePartyMode(GameMode):
             p = self.players.get(PlayerId(actor_id))
             if not p or not p.is_host:
                 return CommandResult(False, "Host privileges required.", "FORBIDDEN")
+        if cmd_type in ("kick_player","ban_player"):
+            pid=PlayerId(str(payload.get("player_id","")))
+            p=self.players.get(pid)
+            if not p:
+                return CommandResult(False,"Unknown player.","UNKNOWN_PLAYER")
+            # Preserve in-progress submission attribution, but remove the player from eligibility.
+            if self.phase==Phase.LOBBY:
+                self.players.pop(pid)
+                self.player_order.remove(pid)
+                if p.is_host and self.connected_players():
+                    self.connected_players()[0].is_host=True
+                self._bump()
+            else:
+                p.banned=True
+                self.set_player_connected(pid,False)
+            return CommandResult(True)
         if cmd_type == "start":
             if self.phase != Phase.LOBBY:
                 return CommandResult(False,"Game already in progress.","INVALID_PHASE")
@@ -469,6 +485,14 @@ class _BasePartyMode(GameMode):
     def project_for_host(self) -> dict[str, Any]:
         d = self.project_for_presentation()
         d["role"] = "host"
+        d["playerStatuses"] = [
+            {"id":p.id,"name":p.name,"connected":p.connected,"host":p.is_host,"score":p.score,
+             "status":"disconnected" if not p.connected else "ready" if self.phase==Phase.LOBBY else
+                      ("answered" if p.id in self.submissions else "writing" if p.id in self.round_players else "waiting") if self.phase==Phase.ANSWERING else
+                      ("voted" if p.id in self.votes else "voting" if p.id in {v.id for v in self._voters()} else "waiting") if self.phase==Phase.VOTING else "waiting"}
+            for p in self.players.values()
+        ]
+        d["settings"]={"total_rounds":self.total_rounds}
         return d
 
 
