@@ -164,6 +164,7 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
 <main id="screen-modeVote" class="screen" hidden>
   <div class="status-line"><span class="pill mint" id="modeVoteTag">PICK FAVORITE</span><span id="modeVoteTimer"></span></div>
   <h2 id="modeVotePrompt" style="margin:0"></h2>
+  <p id="modeVoteHint" class="muted" hidden></p>
   <div id="modeVoteOptions" style="display:flex;flex-direction:column;gap:8px"></div>
 </main>
 
@@ -308,11 +309,11 @@ function connectSocket(roomCode, token) {
       }
       if (ack.req_id === voteRequest && !ack.ok) {
         voteRequest=null;
-        for(const btn of $("modeVoteOptions").querySelectorAll("button"))btn.disabled=false;
+        modeVoteKey="";if(curState?.screen==="modeVote")renderState(curState);
       }
       if (!ack.ok && ack.error) {
         $("errBox").textContent = ack.error;
-        $("draftStatus").textContent = "Rejected — check message";
+        $("draftStatus").textContent = ack.error;
       } else if (ack.ok) {
         $("errBox").textContent = "";
       }
@@ -388,7 +389,8 @@ function renderState(s) {
       ctx.clearRect(0,0,canvas.width,canvas.height);
       $("draftStatus").textContent="";
     }
-    $("sendAnswerBtn").textContent=s.mode==="doodle_duel"?"Submit drawing":s.mode==="absolute_cinema"?"Send to script":s.mode==="court_of_quippy"?"Submit argument":"Lock in";
+    $("sendAnswerBtn").disabled=Boolean(answerRequest)||(s.mode==="breaking_news"&&s.narrating);
+    $("sendAnswerBtn").textContent=s.mode==="breaking_news"?"File headline":s.mode==="doodle_duel"?"Submit drawing":s.mode==="absolute_cinema"?"Send to script":s.mode==="court_of_quippy"?"Submit argument":"Lock in";
     $("ansTag").textContent = s.writingRole || (s.finalRound ? "LAST LASH" : `ROUND ${s.roundNum} · PROMPT ${s.promptNumber || 1}/${s.promptTotal || 2}`);
     $("ansTimer").textContent = `${s.secs}s`;
     $("promptText").textContent = (s.prompt || "").replaceAll(" | ","\n");
@@ -399,7 +401,7 @@ function renderState(s) {
     $("answerInput").hidden = isDoodle;
     const maxLen = s.maxAnswerLength || 120;
     $("answerInput").maxLength = maxLen;
-    $("charCount").textContent = isDoodle?"":`${$("answerInput").value.length} / ${maxLen}`;
+    $("charCount").textContent = isDoodle?"":s.headlineWords?headlineStatus(s):`${$("answerInput").value.length} / ${maxLen}`;
     return;
   }
   if (s.screen === "vote") {
@@ -474,8 +476,9 @@ function renderState(s) {
     show("modeVote");
     $("modeVoteTimer").textContent = `${s.secs}s`;
     $("modeVotePrompt").textContent = s.prompt || "";
-    $("modeVoteTag").textContent=({bluff_battle:"FIND THE FACT",the_impostor:"NAME A SUSPECT",chain_reaction:"BEST CHAIN",terrible_investments:"INVEST",certified_liar:"TRUE OR FALSE",the_defendant:"JURY VERDICT",absolute_cinema:"AUDIENCE AWARD",doodle_duel:"GALLERY VOTE"})[s.mode]||"PICK FAVORITE";
+    $("modeVoteTag").textContent=({bluff_battle:"FIND THE FACT",the_impostor:"NAME A SUSPECT",chain_reaction:"RECONSTRUCT",terrible_investments:"INVEST",certified_liar:"TRUE OR FALSE",the_defendant:"JURY VERDICT",absolute_cinema:"AUDIENCE AWARD",doodle_duel:"DECODE ART",absolute_chaos:"CHAOS CHALLENGE"})[s.mode]||"PICK FAVORITE";
     const box = $("modeVoteOptions");
+    $("modeVoteHint").textContent=s.ballotHint||"";$("modeVoteHint").hidden=!s.ballotHint;
     const key=JSON.stringify([s.room,s.mode,s.phaseSerial,s.options,s.evidence]);
     if(modeVoteKey!==key){
       modeVoteKey=key;voteRequest=null;box.replaceChildren();
@@ -483,7 +486,45 @@ function renderState(s) {
         const card=document.createElement("article");card.className="card";
         const label=document.createElement("small");label.textContent=ev.label;
         const line=document.createElement("p");line.textContent=ev.text;
-        card.append(label,line);box.append(card);
+        card.append(label);if(!ev.parts?.length)card.append(line);
+        if(ev.drawing && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(ev.drawing)){
+          const img=document.createElement("img");img.src=ev.drawing;img.alt="Mystery drawing";img.style.cssText="display:block;width:100%;max-height:260px;object-fit:contain;background:white;border-radius:8px";card.append(img);
+        }
+        if(ev.parts?.length)for(const [i,part] of ev.parts.entries()){
+          const section=document.createElement("div");section.className="relay-part compact";
+          const l=document.createElement("small");l.textContent=ev.labels?.[i]||"";const t=document.createElement("p");t.textContent=part;section.append(l,t);card.append(section);
+        }
+        box.append(card);
+      }
+      if(s.allocationBudget){
+        const allocation={};const controls=[];
+        const summary=document.createElement("strong");summary.setAttribute("aria-live","polite");box.append(summary);
+        const submit=document.createElement("button");submit.className="choice-btn";submit.type="button";submit.textContent="Lock investment";
+        const refresh=()=>{
+          const spent=Object.values(allocation).reduce((a,b)=>a+b,0);
+          summary.textContent=`${s.allocationBudget-spent} / ${s.allocationBudget} chips remaining`;
+          submit.disabled=spent!==s.allocationBudget||Boolean(voteRequest);
+          for(const {id,minus,plus,count} of controls){
+            const n=allocation[id]||0;count.textContent=`${n} invested`;
+            minus.disabled=Boolean(voteRequest)||n===0;plus.disabled=Boolean(voteRequest)||n>=s.allocationCap||spent===s.allocationBudget;
+          }
+        };
+        for(const opt of s.options||[]){
+          const card=document.createElement("article");card.className="card";
+          for(const [i,part] of (opt.parts||[opt.text]).entries()){
+            const section=document.createElement("div");section.className="relay-part compact";
+            const label=document.createElement("small");label.textContent=opt.labels?.[i]||"Company";const line=document.createElement("p");line.textContent=part;section.append(label,line);card.append(section);
+          }
+          const row=document.createElement("div");row.className="investment-controls";row.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:12px";
+          const minus=document.createElement("button"),plus=document.createElement("button"),count=document.createElement("strong");
+          minus.type=plus.type="button";minus.textContent="−";plus.textContent="+";
+          minus.setAttribute("aria-label","Remove investment chip");plus.setAttribute("aria-label","Add investment chip");
+          minus.onclick=()=>{if((allocation[opt.id]||0)>0){allocation[opt.id]--;if(!allocation[opt.id])delete allocation[opt.id];refresh();}};
+          plus.onclick=()=>{if(!plus.disabled){allocation[opt.id]=(allocation[opt.id]||0)+1;refresh();}};
+          row.append(minus,count,plus);card.append(row);box.append(card);controls.push({id:opt.id,minus,plus,count});
+        }
+        submit.onclick=()=>{if(submit.disabled||voteRequest)return;haptic();voteRequest=sock.send("vote",{allocations:allocation,serial:s.phaseSerial});refresh();};
+        box.append(submit);refresh();return;
       }
       for (const opt of s.options || []) {
         const btn = document.createElement("button");
@@ -555,10 +596,14 @@ $("sendPromptBtn").onclick = () => {
   $("sendPromptBtn").disabled = Boolean(promptRequest);
 };
 
+function headlineStatus(s){
+  const words=$("answerInput").value.toLowerCase().match(/[\p{L}\p{N}_]+(?:['’-][\p{L}\p{N}_]+)*/gu)||[];
+  return `${words.length} / ${s.headlineWords} words · ${words.includes(s.headlineKeyword)?"keyword included":"include "+s.headlineKeyword}`;
+}
 $("answerInput").oninput = () => {
   if (!curState) return;
   const maxLen = curState.maxAnswerLength || 120;
-  $("charCount").textContent = `${$("answerInput").value.length} / ${maxLen}`;
+  $("charCount").textContent = curState.headlineWords?headlineStatus(curState):`${$("answerInput").value.length} / ${maxLen}`;
   localStorage.setItem(draftKey(curState), $("answerInput").value);
   $("draftStatus").textContent = "Draft saved locally";
 };

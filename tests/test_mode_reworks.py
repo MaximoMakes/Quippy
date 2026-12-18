@@ -2,7 +2,7 @@ import unittest
 from quippy.core.clock import FakeClock
 from quippy.core.types import Phase, RoomCode
 from quippy.core.show_modes import CourtGame,RelayGame
-from quippy.core.modes_extra import DoodleDuelGame,TheDefendantGame,TerribleInvestmentsGame,CertifiedLiarGame,AbsoluteCinemaGame
+from quippy.core.modes_extra import DoodleDuelGame,TheDefendantGame,TerribleInvestmentsGame,CertifiedLiarGame,AbsoluteCinemaGame,BreakingNewsGame,AbsoluteChaosGame
 
 PNG="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+cGOcAAAAASUVORK5CYII="
 
@@ -59,21 +59,34 @@ class ModeRegression(unittest.TestCase):
             self.assertTrue(g.handle_player_command(p.id,"answer",{"drawing":PNG,"serial":g.phase_serial}).ok)
         g.tick()
         tv=g.project_for_presentation();phone=g.project_for_player(players[0].id)
-        self.assertTrue(all(o["drawing"]==PNG and o["text"]=="Drawing" for o in tv["options"]+phone["options"]))
+        self.assertTrue(all(o["drawing"]==PNG and o["text"]=="Drawing" for o in tv["options"]))
+        self.assertEqual(phone["evidence"][0]["drawing"],PNG)
+        self.assertNotEqual(g.assignments[players[0].id],players[0].id)
         for p in players:
-            g.handle_player_command(p.id,"vote",{"target":g.project_for_player(p.id)["options"][0]["id"]})
+            target=g.assignments[p.id]
+            choice=str(g.DOODLE_PROMPTS.index(g.subjects[target]))
+            self.assertIn(choice,[o["id"] for o in g.project_for_player(p.id)["options"]])
+            self.assertTrue(g.handle_player_command(p.id,"vote",{"target":choice}).ok)
+            self.assertFalse(g.handle_player_command(p.id,"vote",{"target":choice}).ok)
         g.tick()
         self.assertTrue(all(r["drawing"]==PNG for r in g.project_for_presentation()["results"]))
+        self.assertTrue(all(p.score==300 for p in players))
     def test_trial_jury_and_voice_hold(self):
         g,players=self.setup(TheDefendantGame)
         g.set_narration_enabled(True)
         self.answer(g,players)
+        self.assertEqual(g.phase,Phase.ANSWERING)
+        self.assertEqual(g.stage,1)
+        g.complete_narration(g.phase_serial,grace=False)
+        self.assertIn("Jury exhibits",g.project_for_player(g.defendant)["prompt"])
+        self.answer(g,players,"Closing argument")
         self.assertEqual(g.phase,Phase.VOTING)
         self.assertTrue(g.narration_until_ms)
         self.assertFalse(g.handle_player_command(g.defendant,"vote",{"target":"guilty"}).ok)
+        self.assertFalse(g.handle_player_command(g.prosecutor,"vote",{"target":"guilty"}).ok)
         self.assertEqual(len(g.project_for_presentation()["evidence"]),4)
         for p in players:
-            if p.id!=g.defendant:self.assertTrue(g.handle_player_command(p.id,"vote",{"target":"guilty"}).ok)
+            if p.id not in (g.defendant,g.prosecutor):self.assertTrue(g.handle_player_command(p.id,"vote",{"target":"guilty"}).ok)
         g.tick()
         self.assertEqual(g.phase,Phase.VOTING)
         self.assertTrue(g.complete_narration(g.phase_serial,grace=False))
@@ -94,6 +107,46 @@ class ModeRegression(unittest.TestCase):
         self.answer(g,players,"rescue")
         self.assertEqual(g.phase,Phase.VOTING)
         self.assertEqual(g.project_for_presentation()["options"][0]["parts"],["pitch","sabotage","rescue"])
+        for i,p in enumerate(players):
+            targets=[o["id"] for o in g.project_for_player(p.id)["options"]]
+            self.assertFalse(g.handle_player_command(p.id,"vote",{"allocations":{p.id:1,targets[0]:2}}).ok)
+            self.assertFalse(g.handle_player_command(p.id,"vote",{"allocations":{targets[0]:3}}).ok)
+            allocation={players[(i+1)%4].id:2,players[(i+2)%4].id:1}
+            self.assertTrue(g.handle_player_command(p.id,"vote",{"allocations":allocation}).ok)
+            self.assertFalse(g.handle_player_command(p.id,"vote",{"allocations":allocation}).ok)
+        g.tick()
+        self.assertEqual(g.phase,Phase.REVEAL)
+        self.assertTrue(all(p.score==450 for p in players))
+
+    def test_breaking_news_validation_and_deadline_ranking(self):
+        g,players=self.setup(BreakingNewsGame)
+        self.assertFalse(g.handle_player_command(players[0].id,"answer",{"text":"wrong"}).ok)
+        correct=" ".join([g.keyword]+["news"]*(g.word_count-1))
+        for p in players[:3]:
+            self.assertTrue(g.handle_player_command(p.id,"answer",{"text":correct,"serial":g.phase_serial}).ok)
+            self.assertFalse(g.handle_player_command(p.id,"answer",{"text":correct}).ok)
+        g.clock.advance(36_000);g.tick()
+        self.assertEqual(g.phase,Phase.REVEAL)
+        self.assertEqual([p.score for p in players],[200,150,100,0])
+
+    def test_chaos_all_four_mechanics_and_scoring(self):
+        g,players=self.setup(AbsoluteChaosGame)
+        seen=set()
+        for _ in range(4):
+            self.assertEqual(g.phase,Phase.VOTING)
+            seen.add(g.challenge)
+            before=[p.score for p in players]
+            picks=("0","1","1","2") if g.challenge!=1 else ("0","1","0","0")
+            expected={0:[0,0,0,0],1:[100,350,100,100],2:[250,0,0,250],3:[0,200,200,0]}[g.challenge]
+            for p,pick in zip(players,picks):
+                self.assertTrue(g.handle_player_command(p.id,"vote",{"target":pick}).ok)
+            g.tick()
+            self.assertEqual([p.score-b for p,b in zip(players,before)],expected)
+            g.clock.advance(8_000);g.tick()
+            if g.phase==Phase.SCOREBOARD:g.handle_host_command("__host__","next_round",{})
+        self.assertEqual(len(seen),4)
+        self.assertEqual(g.phase,Phase.WINNER_CELEBRATION)
+
     def test_true_confidence_blind_and_scoring(self):
         g,players=self.setup(CertifiedLiarGame)
         self.assertEqual(g.phase,Phase.VOTING)
@@ -106,6 +159,14 @@ class ModeRegression(unittest.TestCase):
         g.tick()
         self.assertEqual([p.score for p in players],[250,50,100,0])
         self.assertEqual(g.project_for_presentation()["resultNote"],g.explanation)
+        self.assertEqual(g.chips[players[0].id],1)
+        g.clock.advance(8_000);g.tick();g.handle_host_command("__host__","next_round",{})
+        self.assertTrue(g.handle_player_command(players[0].id,"vote",{"target":"true_bold"}).ok)
+        g.clock.advance(g.vote_ms+1);g.tick()
+        g.clock.advance(8_000);g.tick();g.handle_host_command("__host__","next_round",{})
+        self.assertEqual(g.chips[players[0].id],0)
+        self.assertFalse(g.handle_player_command(players[0].id,"vote",{"target":"true_bold"}).ok)
+
     def test_cinema_three_finished_scripts_without_points(self):
         g,players=self.setup(AbsoluteCinemaGame,6)
         for i in range(3):self.answer(g,players,f"Act {i} line")

@@ -11,7 +11,7 @@ from pathlib import Path
 from quippy.ai.provider import DeterministicFallbackProvider
 from quippy.content.manager import ContentManager
 from quippy.core.clock import FakeClock
-from quippy.core.modes_extra import ALL_EXTRA_MODES, CertifiedLiarGame, DoodleDuelGame
+from quippy.core.modes_extra import ALL_EXTRA_MODES, CertifiedLiarGame, DoodleDuelGame, BreakingNewsGame, TerribleInvestmentsGame
 from quippy.core.modifiers import validate_answer_for_modifiers, validate_modifier_selection
 from quippy.core.types import Phase, RoomCode
 from quippy.storage.db import QuippyStorage, compute_awards
@@ -36,15 +36,19 @@ class TestModesContentStorage(unittest.TestCase):
                             continue
                         payload=({"drawing":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+cGOcAAAAASUVORK5CYII="}
                                  if isinstance(game,DoodleDuelGame) else {"text":f"{pl.name} stage {game.stage}"})
+                        if isinstance(game,BreakingNewsGame):payload["text"]=" ".join([game.keyword]+["news"]*(game.word_count-1))
                         payload["serial"]=game.phase_serial
                         self.assertTrue(game.handle_player_command(pl.id,"answer",payload).ok, mode_cls.mode_id)
                     game.tick()
-                self.assertEqual(game.get_phase(),Phase.VOTING,mode_cls.mode_id)
-                for pl in (p1,p2,p3):
-                    proj=game.project_for_player(pl.id)
-                    if proj["screen"]=="modeVote":
-                        self.assertTrue(game.handle_player_command(pl.id,"vote",{"target":proj["options"][0]["id"],"serial":game.phase_serial}).ok)
-                game.tick()
+                if game.get_phase()==Phase.VOTING:
+                    for pl in (p1,p2,p3):
+                        proj=game.project_for_player(pl.id)
+                        if proj["screen"]=="modeVote":
+                            payload={"target":proj["options"][0]["id"],"serial":game.phase_serial}
+                            if isinstance(game,TerribleInvestmentsGame):
+                                payload["allocations"]={proj["options"][0]["id"]:2,proj["options"][1]["id"]:1}
+                            self.assertTrue(game.handle_player_command(pl.id,"vote",payload).ok)
+                    game.tick()
                 self.assertEqual(game.get_phase(),Phase.REVEAL,mode_cls.mode_id)
                 clock.advance(8_000)
                 game.tick()

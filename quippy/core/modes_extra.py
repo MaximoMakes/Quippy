@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 import base64
 import binascii
 import struct
@@ -105,7 +106,9 @@ class _BasePartyMode(GameMode):
         self.narration_remaining_ms = 0
         if self.narration_enabled and phase in (Phase.ANSWERING, Phase.VOTING, Phase.REVEAL):
             self.narration_remaining_ms = duration_ms
-            self.narration_until_ms = now + ((420_000 if self.mode_id in ("absolute_cinema", "chain_reaction") else 180_000) if phase == Phase.VOTING else 60_000)
+            hold_ms = (420_000 if self.mode_id=="absolute_cinema" and phase==Phase.VOTING or self.mode_id=="chain_reaction" and phase==Phase.REVEAL
+                       else 180_000 if phase==Phase.VOTING else 60_000)
+            self.narration_until_ms = now + hold_ms
         self._bump()
 
     def set_narration_enabled(self, enabled):
@@ -203,6 +206,9 @@ class _BasePartyMode(GameMode):
         return [self.players[pid] for pid in self.player_order if pid in self.players and self.players[pid].connected]
 
     def _begin_round(self) -> None:
+        if len(self.connected_players()) < self.min_players:
+            self._set_phase(Phase.WINNER_CELEBRATION, 0)
+            return
         self.round_num += 1
         self.stage = 0
         self.result_title = ""
@@ -253,7 +259,7 @@ class _BasePartyMode(GameMode):
             return []
         active = self._writers()
         if self.phase == Phase.ANSWERING:
-            if (active and all(p.id in self.submissions for p in active)) or now >= self.phase_end_ms:
+            if all(p.id in self.submissions for p in active) or now >= self.phase_end_ms:
                 for p in active:
                     if p.id not in self.submissions:
                         self.submissions[p.id] = "[no submission]"
@@ -277,6 +283,8 @@ class _BasePartyMode(GameMode):
                 return CommandResult(False, "This stage has changed.", "STALE_PHASE")
             if self.paused:
                 return CommandResult(False, "Game is paused.", "INVALID_PHASE")
+            if not self.narration_until_ms and self.clock.now_ms()>=self.phase_end_ms:
+                return CommandResult(False,"The timer has ended.","INVALID_PHASE")
         if cmd_type == "answer":
             if self.phase != Phase.ANSWERING or player_id not in {p.id for p in self._writers()}:
                 return CommandResult(False, "Not in answering phase.", "INVALID_PHASE")
@@ -304,7 +312,7 @@ class _BasePartyMode(GameMode):
         return CommandResult(False, f"Unsupported command: {cmd_type}", "UNKNOWN_COMMAND")
 
     def handle_spectator_command(self, spectator_id: SpectatorId, cmd_type: str, payload: dict[str, Any]) -> CommandResult:
-        if cmd_type == "vote" and self.phase == Phase.VOTING:
+        if cmd_type == "vote" and self.phase == Phase.VOTING and spectator_id in self.spectators and str(payload.get("target")) in {o["id"] for o in self._options(None)}:
             if spectator_id in self.spec_votes:
                 return CommandResult(False,"Already voted.","DUPLICATE_VOTE")
             self.spec_votes[spectator_id] = str(payload.get("target", "ABSTAIN"))
@@ -374,6 +382,11 @@ class _BasePartyMode(GameMode):
             return CommandResult(True)
         if cmd_type == "return_lobby":
             self.round_num = 0
+            self.round_players.clear()
+            self.submissions.clear()
+            self.votes.clear()
+            self.spec_votes.clear()
+            self.last_results.clear()
             self._set_phase(Phase.LOBBY, 0)
             return CommandResult(True)
         if cmd_type == "pause":
@@ -389,6 +402,8 @@ class _BasePartyMode(GameMode):
                 self.phase_end_ms += delta
                 if self.narration_min_end_ms:
                     self.narration_min_end_ms += delta
+                if self.narration_until_ms:
+                    self.narration_until_ms += delta
                 self.paused = False
                 self._bump()
             return CommandResult(True)
@@ -493,7 +508,7 @@ class _BasePartyMode(GameMode):
         d["playerStatuses"] = [
             {"id":p.id,"name":p.name,"connected":p.connected,"host":p.is_host,"score":p.score,
              "status":"disconnected" if not p.connected else "ready" if self.phase==Phase.LOBBY else
-                      ("answered" if p.id in self.submissions else "writing" if p.id in self.round_players else "waiting") if self.phase==Phase.ANSWERING else
+                      ("answered" if p.id in self.submissions else "writing" if p.id in {w.id for w in self._writers()} else "waiting") if self.phase==Phase.ANSWERING else
                       ("voted" if p.id in self.votes else "voting" if p.id in {v.id for v in self._voters()} else "waiting") if self.phase==Phase.VOTING else "waiting"}
             for p in self.players.values()
         ]
@@ -504,7 +519,8 @@ class _BasePartyMode(GameMode):
 class TheDefendantGame(_BasePartyMode):
     mode_id = "the_defendant"
     display_name = "The Defendant"
-    description = "One defendant writes an alibi, witnesses invent evidence, and the jury delivers a verdict."
+    description = "Prosecutor and defendant face surprise jury exhibits, cross-examine the case, then await a neutral verdict."
+    STEPS = ["File the case", "Cross-examination", "Jury verdict"]
     CRIMES = (
         "replacing every office chair with a bouncy ball",
         "teaching a raccoon to file corporate taxes",
@@ -512,70 +528,120 @@ class TheDefendantGame(_BasePartyMode):
         "renaming all neighborhood Wi-Fi networks to Printer Offline",
         "selling the moon at a garage sale",
         "declaring the office microwave a national monument",
+        "opening a hotel exclusively for garden gnomes",
+        "installing a disco ball in the town library",
     )
-    def _setup_round_prompt(self):
-        self.defendant = self.round_players[(self.round_num-1) % len(self.round_players)]
-        self.stage_title = "The charge: alibi and evidence"
-        self.vote_title = "Jury: guilty or not guilty?"
-        self.prompt_text = f"{self.players[self.defendant].name} is accused of {self.CRIMES[(self.round_num-1)%len(self.CRIMES)]}."
 
-    def _answer_prompt(self, pid):
-        role = "You are the defendant. Write an outrageous alibi." if pid == self.defendant else "You are a witness. Invent one incriminating piece of evidence."
-        return f"{self.prompt_text} {role}"
+    def _setup_round_prompt(self):
+        n = len(self.round_players)
+        self.defendant = self.round_players[(self.round_num - 1) % n]
+        self.prosecutor = self.round_players[self.round_num % n]
+        self.case = f"{self.players[self.defendant].name} is accused of {self.CRIMES[(self.round_num-1)%len(self.CRIMES)]}."
+        self.prompt_text = self.case
+        self.stage_title = "File the case"
+        self.vote_title = "Jury: guilty or not guilty?"
+        self.evidence = {}
+        self.rebuttals = {}
+
+    def _writers(self):
+        players = super()._writers()
+        return [p for p in players if p.id in (self.defendant, self.prosecutor)] if self.stage == 1 else players
+
+    def _jurors(self):
+        return [p for p in super()._writers() if p.id not in (self.defendant, self.prosecutor)]
 
     def _voters(self):
-        return [p for p in self._writers() if p.id != self.defendant]
+        return self._jurors()
+
+    def _answer_prompt(self, pid):
+        if self.stage == 0:
+            role = ("DEFENDANT: Write your alibi." if pid == self.defendant else
+                    "PROSECUTOR: Write an opening accusation." if pid == self.prosecutor else
+                    "JUROR: Invent a bizarre physical exhibit found at the scene. Stay neutral until the verdict.")
+            return self.case + "\n" + role
+        other = self.prosecutor if pid == self.defendant else self.defendant
+        exhibits = " | ".join(v for p,v in self.evidence.items() if p not in (self.defendant,self.prosecutor))
+        return (self.case + f"\nOpposing argument: {self.evidence.get(other, '[absent]')}\n"
+                f"Jury exhibits: {exhibits or '[none]'}\n"
+                + ("Explain away the evidence in your closing defence." if pid == self.defendant else "Connect the evidence to the crime in your closing prosecution."))
+
+    def _after_answers(self):
+        if self.stage == 0:
+            self.evidence = {p: self.submissions.get(p,"[no submission]") for p in self.round_players}
+            self.stage = 1
+            self.stage_title = "Cross-examination"
+            self.prompt_text = "The jury has submitted surprise exhibits. Both sides must explain them."
+            self.submissions.clear()
+            self._set_phase(Phase.ANSWERING, min(self.answer_ms, 45_000))
+        else:
+            self.rebuttals = dict(self.submissions)
+            self.stage = 2
+            self.stage_title = "Jury verdict"
+            self.prompt_text = self.case
+            self._set_phase(Phase.VOTING, self.vote_ms)
 
     def _options(self, player_id):
         return [{"id":"guilty","text":"GUILTY"}, {"id":"not_guilty","text":"NOT GUILTY"}]
 
     def _dossier(self):
-        result = []
-        for pid, sub in self.submissions.items():
-            result.append({"id":pid,"text":str(sub),"label":"Defendant's alibi" if pid==self.defendant else "Witness evidence", "author":self.players[pid].name})
-        return sorted(result,key=lambda r:r["id"]!=self.defendant)
+        rows = []
+        for pid in (self.defendant, self.prosecutor):
+            rows.append({"id":pid,"author":self.players[pid].name,
+                         "label":"Defence" if pid==self.defendant else "Prosecution",
+                         "text":self.evidence.get(pid,"[no submission]"),
+                         "parts":[self.evidence.get(pid,"[no submission]"),self.rebuttals.get(pid,"[awaiting closing]")],
+                         "labels":["Opening argument","Closing argument"]})
+        for pid,text in self.evidence.items():
+            if pid not in (self.defendant,self.prosecutor):
+                rows.append({"id":pid,"author":self.players[pid].name,"label":"Jury exhibit","text":text})
+        return rows
 
     def _score_round(self):
         guilty = sum(v=="guilty" for v in self.votes.values())
         innocent = sum(v=="not_guilty" for v in self.votes.values())
-        convicted = guilty > innocent
-        defendant = self.players[self.defendant]
-        self.result_title = "GUILTY!" if convicted else "NOT GUILTY!" if guilty+innocent else "MISTRIAL!"
-        self.result_note = f"{guilty} guilty, {innocent} not guilty. " + ("The prosecution wins." if convicted else f"{defendant.name} walks free." if guilty+innocent else "The jury did not return a verdict.")
+        self.result_title = "GUILTY!" if guilty > innocent else "NOT GUILTY!" if innocent > guilty else "MISTRIAL!"
+        winner = self.prosecutor if guilty > innocent else self.defendant if innocent > guilty else None
+        self.result_note = f"{guilty} guilty · {innocent} not guilty. " + (f"{self.players[winner].name} wins the case." if winner else "No majority, so neither side wins.")
         self.last_results = self._dossier()
         for row in self.last_results:
             pid = row["id"]
-            pts = (200 if pid==self.defendant and not convicted and innocent else 100 if pid!=self.defendant and convicted and row["text"]!="[no submission]" else 0)
+            pts = 300 if winner == pid and self.rebuttals.get(pid) not in (None,"[no submission]") else 0
+            if pid not in (self.defendant,self.prosecutor) and row["text"]!="[no submission]" and self.votes.get(pid) in ("guilty","not_guilty"):
+                pts = 75
             self.players[pid].score += pts
             row.update(points=pts, votes=0)
         self._set_phase(Phase.REVEAL,self.reveal_ms)
 
     def _narration_lines(self):
         if self.phase == Phase.ANSWERING:
-            return [self.prompt_text, "Defendant, prepare your alibi. Witnesses, submit your evidence."]
+            return [self.case,"File your opening argument or jury exhibit."] if self.stage == 0 else [self.prompt_text] + [f"Exhibit: {v}" for p,v in self.evidence.items() if p not in (self.defendant,self.prosecutor)][:8]
         if self.phase == Phase.VOTING:
-            return [self.prompt_text]+[f"{r['label']}: {r['text']}" for r in self._dossier()][:16]+["Jury, render your verdict."]
+            return [self.case] + [f"{r['label']}: " + " ".join(r.get("parts",[r["text"]])) for r in self._dossier()][:16] + ["Jurors only, render your verdict."]
         return super()._narration_lines()
 
     def project_for_player(self, pid):
-        out=super().project_for_player(pid)
-        if self.phase==Phase.VOTING:
-            out["evidence"]=self._dossier()
-            if pid==self.defendant:
-                out["note"]="The jury is deliberating. Watch the verdict!"
+        out = super().project_for_player(pid)
+        out.update(stageSteps=self.STEPS,stageIndex=self.stage)
+        if self.phase == Phase.VOTING:
+            out["evidence"] = self._dossier()
+            if pid in (self.defendant,self.prosecutor):
+                out["note"] = "You have made your case. Only the jury decides."
+        elif self.phase == Phase.ANSWERING and self.stage == 1 and pid not in (self.defendant,self.prosecutor):
+            out["note"] = "Both sides are responding to your exhibits. Prepare your verdict!"
         return out
 
     def project_for_presentation(self):
-        out=super().project_for_presentation()
-        if self.phase==Phase.VOTING:
-            out["evidence"]=self._dossier()
+        out = super().project_for_presentation()
+        out.update(stageSteps=self.STEPS,stageIndex=self.stage)
+        if self.phase == Phase.VOTING:
+            out["evidence"] = self._dossier()
         return out
 
 
 class TerribleInvestmentsGame(_BasePartyMode):
     mode_id = "terrible_investments"
     display_name = "Terrible Investments"
-    description = "Invent a doomed business, sabotage someone else's business, then rescue yours before investors vote."
+    description = "Invent a doomed business, sabotage someone else's business, then rescue yours and allocate a limited budget across competitors."
     CATEGORIES = (
         "An appliance nobody asked for", "A subscription service for an everyday problem",
         "A luxury product with a disastrous flaw", "An app that makes a simple task harder",
@@ -587,7 +653,7 @@ class TerribleInvestmentsGame(_BasePartyMode):
         self.pitches = {}
         self.disasters = {}
         self.stage_title = "Stage 1 · The pitch"
-        self.vote_title = "Invest in the most ingenious rescue"
+        self.vote_title = "Allocate your 3 investment chips (max 2 per company)"
         self.prompt_text = f"Invent a business: {self.rng.choice(self.CATEGORIES)}. Name it and describe what it does."
 
     def _answer_prompt(self,pid):
@@ -611,7 +677,7 @@ class TerribleInvestmentsGame(_BasePartyMode):
             self.prompt_text="Your company is in trouble. Pivot before the funding round!"
         else:
             self.stage_title="The investment round"
-            self.prompt_text="One investment. Which founder rescued their doomed company most creatively?"
+            self.prompt_text="Fund rival companies. Split 3 chips across at least two pitches; make sure they survive!"
             return super()._after_answers()
         self.stage +=1
         self.submissions.clear()
@@ -620,6 +686,48 @@ class TerribleInvestmentsGame(_BasePartyMode):
     def _option(self,pid,sub):
         parts=[self.pitches.get(pid,""),self.disasters.get(pid,""),str(sub)]
         return {"id":pid,"text":f"Pitch: {parts[0]}. Disaster: {parts[1]}. Rescue: {parts[2]}","parts":parts,"labels":["Pitch","Disaster","Rescue"]}
+
+    def handle_player_command(self, pid, cmd_type, payload):
+        if cmd_type != "vote":
+            return super().handle_player_command(pid,cmd_type,payload)
+        if self.phase != Phase.VOTING or self.paused or (not self.narration_until_ms and self.clock.now_ms()>=self.phase_end_ms) or ("serial" in payload and payload["serial"] != self.phase_serial):
+            return CommandResult(False,"Investment window closed.","INVALID_PHASE")
+        if pid in self.votes:
+            return CommandResult(False,"Budget already invested.","DUPLICATE_VOTE")
+        if pid not in {p.id for p in self._voters()}:
+            return CommandResult(False,"Not eligible to invest.","NOT_ELIGIBLE")
+        allocation = payload.get("allocations")
+        valid = {o["id"] for o in self._options(pid)}
+        cap = 3 if len(valid) == 1 else 2
+        if not isinstance(allocation,dict) or not allocation or any(k not in valid or type(v) is not int or not 1<=v<=cap for k,v in allocation.items()) or sum(allocation.values()) != 3:
+            return CommandResult(False,"Allocate exactly 3 chips; at most 2 per rival.","INVALID_PICK")
+        self.votes[pid] = dict(allocation)
+        self._bump()
+        return CommandResult(True)
+
+    def _score_round(self):
+        funding = {p:sum(v.get(p,0) for v in self.votes.values()) for p in self.submissions}
+        top = max(funding.values(),default=0)
+        self.last_results = []
+        for pid,sub in self.submissions.items():
+            backed = self.votes.get(pid,{})
+            bonus = sum(chips*50 for target,chips in backed.items() if top and funding.get(target)==top)
+            pts = funding[pid]*100 + bonus
+            self.players[pid].score += pts
+            self.players[pid].total_votes += funding[pid]
+            self.last_results.append({**self._option(pid,sub),"author":self.players[pid].name,
+                                      "votes":funding[pid],"points":pts,"label":f"{funding[pid]} chips raised · {bonus} investor bonus"})
+        self.last_results.sort(key=lambda r:-r["votes"])
+        winners = [r["author"] for r in self.last_results if r["votes"]==top]
+        self.result_title = " & ".join(winners)+" secured the most funding!" if top else "The market has collapsed!"
+        self.result_note = "Founders earn 100 per chip raised. Backers earn 50 per chip invested in a top-funded rival. No self-investment."
+        self._set_phase(Phase.REVEAL,self.reveal_ms)
+
+    def project_for_player(self,pid):
+        out = super().project_for_player(pid)
+        if out["screen"]=="modeVote":
+            out.update(allocationBudget=3,allocationCap=min(3,2 if len(out["options"])>1 else 3))
+        return out
 
     def _narration_lines(self):
         if self.phase==Phase.ANSWERING:
@@ -647,6 +755,19 @@ class CertifiedLiarGame(_BasePartyMode):
         ("The human heart has four chambers.", True, "Two atria and two ventricles."),
         ("A triangle can have two right angles in ordinary flat geometry.", False, "The angles have to add up to 180 degrees."),
         ("The Pacific Ocean is larger than the Atlantic Ocean.", True, "It is the largest ocean."),
+        ("A square is also a rectangle.", True, "It has four right angles; equal sides do not disqualify it."),
+        ("A kilogram of feathers weighs less than a kilogram of steel.", False, "They have the same mass."),
+        ("The sum of the integers from one through ten is 55.", True, "Pair the ends: five pairs of eleven."),
+        ("Every desert is hot.", False, "Deserts are defined by dryness, not temperature."),
+        ("A light-year measures time.", False, "It measures the distance light travels in one year."),
+        ("A single rotation of Venus takes longer than its orbit around the Sun.", True, "Venus spins extremely slowly."),
+        ("A neutral atom has the same number of protons and electrons.", True, "Their electrical charges cancel."),
+        ("The number zero is an odd integer.", False, "Zero is divisible by two."),
+        ("A standard deck of cards has exactly 13 spades.", True, "Every suit has thirteen cards."),
+        ("The sound from a thunderclap reaches you before the lightning flash.", False, "Light travels much faster than sound."),
+        ("The equator crosses both South America and Africa.", True, "It passes through both continents."),
+        ("Two negative real numbers multiplied together always give a negative result.", False, "The product is positive."),
+
     )
 
     def __init__(self,room_code, trivia=None, **kwargs):
@@ -654,6 +775,7 @@ class CertifiedLiarGame(_BasePartyMode):
         self.total_rounds=5
         self.deck=[]
         self.streaks={}
+        self.chips={}
         # Keep the optional caller-supplied trivia API without exposing answers before the reveal.
         self.claims=list(self.CLAIMS)
         if trivia:
@@ -663,29 +785,41 @@ class CertifiedLiarGame(_BasePartyMode):
         if self.round_num==1:
             self.deck=[]
             self.streaks={}
+            self.chips={p:2 for p in self.round_players}
         if not self.deck:
             self.deck=list(self.claims)
             self.rng.shuffle(self.deck)
         self.prompt_text,self.truth,self.explanation=self.deck.pop()
         self.vote_title=self.prompt_text
-        self.stage_title="Truth detector · choose your confidence"
+        self.stage_title="Truth detector · 2 high-stakes chips per game"
 
     def _begin_round(self):
         super()._begin_round()
-        self._set_phase(Phase.VOTING,self.vote_ms)
+        if self.phase==Phase.ANSWERING:
+            self._set_phase(Phase.VOTING,self.vote_ms)
 
     def _options(self,pid):
-        return [{"id":"true_safe","text":"TRUE · 100 points"},{"id":"false_safe","text":"FALSE · 100 points"},
-                {"id":"true_bold","text":"TRUE · risk 100 to earn 250"},{"id":"false_bold","text":"FALSE · risk 100 to earn 250"}]
+        safe = [{"id":"true_safe","text":"TRUE · +100 if right"},{"id":"false_safe","text":"FALSE · +100 if right"}]
+        bold = [{"id":"true_bold","text":"TRUE · spend chip: +250 / −100"},{"id":"false_bold","text":"FALSE · spend chip: +250 / −100"}]
+        return safe + (bold if pid is None or self.chips.get(pid,0)>0 else [])
+
+    def project_for_player(self,pid):
+        out = super().project_for_player(pid)
+        if out["screen"]=="modeVote":
+            out["ballotHint"] = f"High-stakes chips remaining: {self.chips.get(pid,0)} / 2. Save them for facts you trust."
+        return out
 
     def _score_round(self):
         self.result_title="TRUE!" if self.truth else "FALSE!"
         self.result_note=self.explanation
         self.last_results=[]
-        for p in self._voters():
+        for pid in self.round_players:
+            p=self.players[pid]
             pick=self.votes.get(p.id,"ABSTAIN")
             correct=pick.startswith("true_" if self.truth else "false_")
             bold=pick.endswith("_bold")
+            if bold:
+                self.chips[p.id] = max(0,self.chips.get(p.id,0)-1)
             self.streaks[p.id]=self.streaks.get(p.id,0)+1 if correct else 0
             pts=(250 if bold else 100)+min(3,max(0,self.streaks[p.id]-1))*50 if correct else -min(100,p.score) if bold else 0
             p.score+=pts
@@ -790,49 +924,152 @@ class AbsoluteCinemaGame(_BasePartyMode):
 class BreakingNewsGame(_BasePartyMode):
     mode_id = "breaking_news"
     display_name = "Breaking News"
-    description = "Write absurd parody headlines and live field-correspondent quotes."
-
-    ANCHORS = (
-        "BREAKING: Local mayor declares Tuesday 'Optional' after...",
-        "LIVE UPDATE: Scientists baffled as every pigeon in town begins...",
-        "TRAFFIC ALERT: Highway 9 closed indefinitely due to...",
+    description = "Race the newsroom deadline. Write a fictional headline that satisfies an exact editorial brief."
+    BRIEFS = (
+        ("Pigeons have taken over city hall", "pigeon", 7),
+        ("The world's first underwater library opens", "library", 8),
+        ("An office printer becomes mayor", "printer", 6),
+        ("A bakery accidentally invents a new sport", "bread", 7),
+        ("A very confused robot joins the orchestra", "robot", 8),
+        ("A local aquarium starts a taxi service", "fish", 6),
+        ("The city's new bus runs on compliments", "bus", 7),
+        ("An imaginary zoo announces invisible animals", "zoo", 8),
     )
 
-    def _setup_round_prompt(self) -> None:
-        self.prompt_text = f"NEWS DESK: Complete the chyron — {self.rng.choice(self.ANCHORS)}"
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.total_rounds=4
+        self.deck=[]
+
+    def _setup_round_prompt(self):
+        if self.round_num==1 or not self.deck:
+            self.deck=list(self.BRIEFS)
+            self.rng.shuffle(self.deck)
+        lead,self.keyword,self.word_count=self.deck.pop()
+        self.prompt_text=f"Fictional lead: {lead}. Write EXACTLY {self.word_count} words, including '{self.keyword}'."
+        self.stage_title="Deadline desk"
+        self.finishes=[]
+
+    def _begin_round(self):
+        super()._begin_round()
+        if self.phase == Phase.ANSWERING:
+            self.phase_duration_ms=min(self.answer_ms,35_000)
+            self.phase_end_ms=self.clock.now_ms()+self.phase_duration_ms
+            if self.narration_until_ms:self.narration_remaining_ms=self.phase_duration_ms
+
+    def handle_player_command(self,pid,cmd_type,payload):
+        if cmd_type=="answer":
+            if self.narration_until_ms or self.clock.now_ms()>=self.phase_end_ms:
+                return CommandResult(False,"Wait for the starter or the deadline has passed.","INVALID_PHASE")
+            raw=payload.get("text","")
+            words=re.findall(r"[\w]+(?:['’-][\w]+)*",raw.casefold()) if isinstance(raw,str) else []
+            if not isinstance(raw,str) or len(raw.strip())>200 or len(words)!=self.word_count or self.keyword not in words:
+                return CommandResult(False,f"Need exactly {self.word_count} words including '{self.keyword}'. You have {len(words)} words.","INVALID_HEADLINE")
+        result=super().handle_player_command(pid,cmd_type,payload)
+        if result.ok and cmd_type=="answer":
+            self.finishes.append(pid)
+        return result
+
+    def _after_answers(self):
+        self.last_results=[]
+        for rank,pid in enumerate(self.finishes):
+            pts=200 if rank==0 else 150 if rank==1 else 100
+            self.players[pid].score+=pts
+            self.last_results.append({"id":pid,"text":self.submissions[pid],"author":self.players[pid].name,"label":f"Published #{rank+1}","points":pts,"votes":0})
+        self.result_title=f"{self.players[self.finishes[0]].name} broke the news!" if self.finishes else "Nobody made the deadline!"
+        self.result_note=f"Exact brief: {self.word_count} words including '{self.keyword}'. First: 200, second: 150, all other valid headlines: 100."
+        self._set_phase(Phase.REVEAL,self.reveal_ms)
+
+    def project_for_player(self,pid):
+        out=super().project_for_player(pid)
+        if out["screen"]=="answer":
+            out.update(headlineWords=self.word_count,headlineKeyword=self.keyword)
+        return out
+
+    def _narration_lines(self):
+        if self.phase==Phase.ANSWERING:
+            return [self.prompt_text,"Get ready. The deadline starts after this announcement."]
+        if self.phase==Phase.REVEAL:
+            return [self.result_title]+[r["text"] for r in self.last_results[:6]]
+        return super()._narration_lines()
 
 
 class DoodleDuelGame(_BasePartyMode):
     mode_id = "doodle_duel"
     display_name = "Doodle Duel"
-    description = "Draw bizarre prompts on your phone canvas and vote on the best masterpiece."
-
+    max_players = 16
+    description = "Secret subjects, anonymous drawings. Decode a rival's illustration and score when yours is understood."
     DOODLE_PROMPTS = (
-        "A giraffe trying to parallel park",
-        "An angry toaster",
-        "A penguin wearing a tuxedo to the gym",
-        "A wizard who forgot their glasses",
+        "A giraffe trying to parallel park", "An angry toaster", "A penguin at the gym",
+        "A wizard who lost their glasses", "A cat driving a bus", "A robot baking a cake",
+        "A shark playing chess", "A snowman at the beach", "An octopus playing drums",
+        "A cow on a skateboard", "A dinosaur in a bathtub", "A rabbit on a trampoline",
+        "A duck at a laptop", "A bear riding a bicycle", "A frog in a crown",
+        "A crab holding an umbrella", "A pizza wearing sunglasses", "A banana lifting weights",
     )
 
-    def _setup_round_prompt(self) -> None:
-        self.stage_title = "Draw the prompt"
-        self.vote_title = "Vote for your favourite artwork"
-        self.prompt_text = f"DRAW THIS: {self.rng.choice(self.DOODLE_PROMPTS)}"
+    def _setup_round_prompt(self):
+        self.subjects = dict(zip(self.round_players,self.rng.sample(self.DOODLE_PROMPTS,len(self.round_players))))
+        self.stage_title = "Secret drawing"
+        self.vote_title = "Decode the anonymous drawing on your phone"
+        self.prompt_text = "Everyone has a different secret subject. Draw without using words or letters."
+        self.drawings = {}
+        self.assignments = {}
+        self.guess_options = {}
 
-    def _option(self,pid,sub):
-        return {"id":pid,"text":"Drawing" if str(sub).startswith("data:image/png;base64,") else "No drawing","drawing":sub if str(sub).startswith("data:image/png;base64,") else None}
+    def _answer_prompt(self,pid):
+        return "SECRET SUBJECT: "+self.subjects[pid]+". Draw it without writing the answer."
 
-    def _options(self,player_id):
-        return [o for o in super()._options(player_id) if o.get("drawing")]
+    def _after_answers(self):
+        self.drawings = {p:sub for p,sub in self.submissions.items() if str(sub).startswith("data:image/png;base64,")}
+        # Fixed rotation across the round roster; skip absent pictures and never assign one's own.
+        for i,pid in enumerate(self.round_players):
+            others = [self.round_players[(i+j)%len(self.round_players)] for j in range(1,len(self.round_players))]
+            target = next((p for p in others if p in self.drawings),None)
+            if target is None:continue
+            self.assignments[pid]=target
+            truth=self.subjects[target]
+            decoys=self.rng.sample([x for x in self.DOODLE_PROMPTS if x!=truth and x!=self.subjects[pid]],3)
+            choices=[truth,*decoys]
+            self.rng.shuffle(choices)
+            self.guess_options[pid]=[{"id":str(self.DOODLE_PROMPTS.index(x)),"text":x} for x in choices]
+        self.stage_title="Decode the art"
+        self.prompt_text="Look at the drawing on your phone. Which secret subject did the artist receive?"
+        self._set_phase(Phase.VOTING,self.vote_ms)
+
+    def _options(self,pid):
+        if pid is None:
+            return [{"id":f"art{i}","text":"Drawing","drawing":sub} for i,sub in enumerate(self.drawings.values())]
+        return self.guess_options.get(pid,[])
+
+    def project_for_player(self,pid):
+        out=super().project_for_player(pid)
+        if out["screen"]=="modeVote":
+            out["evidence"]=[{"label":"Your mystery drawing","text":"Guess its original subject.","drawing":self.drawings[self.assignments[pid]]}]
+        return out
+
+    def _score_round(self):
+        correct={p for p,v in self.votes.items() if p in self.assignments and v==str(self.DOODLE_PROMPTS.index(self.subjects[self.assignments[p]]))}
+        self.last_results=[]
+        for pid in self.round_players:
+            decoded=sum(p in correct and target==pid for p,target in self.assignments.items())
+            points=200*(pid in correct)+100*decoded
+            self.players[pid].score+=points
+            self.last_results.append({"id":pid,"text":self.subjects[pid],"drawing":self.drawings.get(pid),
+                                      "author":self.players[pid].name,"label":f"{self.subjects[pid]} · {decoded} decoded",
+                                      "points":points,"votes":decoded})
+        self.result_title=f"{len(correct)} drawings correctly decoded!"
+        self.result_note="200 points for decoding your assigned drawing; 100 each time another player decodes yours."
+        self._set_phase(Phase.REVEAL,self.reveal_ms)
 
     def _narration_lines(self):
         if self.phase==Phase.VOTING:
-            return ["The gallery is open. Vote for your favourite drawing."]
+            return ["Decode the mystery drawing on your phone. Choose the original secret subject."]
         return super()._narration_lines()
 
     def handle_player_command(self, player_id: PlayerId, cmd_type: str, payload: dict[str, Any]) -> CommandResult:
         if cmd_type == "answer":
-            if self.phase != Phase.ANSWERING or self.paused or player_id not in {p.id for p in self._writers()} or ("serial" in payload and payload["serial"]!=self.phase_serial):
+            if self.phase != Phase.ANSWERING or self.paused or (not self.narration_until_ms and self.clock.now_ms()>=self.phase_end_ms) or player_id not in {p.id for p in self._writers()} or ("serial" in payload and payload["serial"]!=self.phase_serial):
                 return CommandResult(False, "Not in drawing phase.", "INVALID_PHASE")
             if player_id in self.submissions:
                 return CommandResult(False, "Already submitted.", "DUPLICATE_SUBMISSION")
@@ -858,16 +1095,56 @@ class DoodleDuelGame(_BasePartyMode):
 class AbsoluteChaosGame(_BasePartyMode):
     mode_id = "absolute_chaos"
     display_name = "Absolute Chaos"
-    description = "A mixed-mode party playlist cycling through mechanics and modifiers."
-
-    CHAOS_PROMPTS = (
-        "CHAOS ROUND (Courtroom): Defend a flamingo accused of tax fraud!",
-        "CHAOS ROUND (Startup): Pitch a dating app for ghosts!",
-        "CHAOS ROUND (News): Write a breaking headline about a rogue Roomba!",
+    description = "Four unpredictable strategy challenges: minority rule, bank heist, lone wolf, and swarm."
+    GAMES = (
+        ("Minority rules","Pick a door. The smallest non-empty group wins 200; ties earn nothing.",("Red door","Blue door","Green door")),
+        ("Bank heist","Bank 100 safely, or steal 350. If more than one player steals, every thief gets zero.",("Bank 100","Steal 350")),
+        ("Lone wolf","Choose a hiding spot. Each player who is alone at their spot earns 250.",("Attic","Basement","Garden","Roof")),
+        ("Swarm","Find the crowd! The largest unique group wins 200 each; ties earn nothing.",("Pizza party","Secret bunker","Moon base")),
     )
 
-    def _setup_round_prompt(self) -> None:
-        self.prompt_text = self.rng.choice(self.CHAOS_PROMPTS)
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.total_rounds=4
+        self.deck=[]
+
+    def _setup_round_prompt(self):
+        if self.round_num==1 or not self.deck:
+            self.deck=list(range(len(self.GAMES)))
+            self.rng.shuffle(self.deck)
+        self.challenge=self.deck.pop()
+        self.stage_title,self.prompt_text,self.choices=self.GAMES[self.challenge]
+        self.vote_title=self.stage_title+" — "+self.prompt_text
+
+    def _begin_round(self):
+        super()._begin_round()
+        if self.phase==Phase.ANSWERING:
+            self._set_phase(Phase.VOTING,min(self.vote_ms,20_000))
+
+    def _options(self,pid):
+        return [{"id":str(i),"text":c} for i,c in enumerate(self.choices)] if hasattr(self,"choices") else []
+
+    def _score_round(self):
+        counts={str(i):sum(v==str(i) for v in self.votes.values()) for i in range(len(self.choices))}
+        nonzero=[n for n in counts.values() if n]
+        winning=set()
+        if self.challenge in (0,3) and nonzero:
+            extreme=(min if self.challenge==0 else max)(nonzero)
+            candidates=[k for k,v in counts.items() if v==extreme]
+            if len(candidates)==1:winning=set(candidates)
+        elif self.challenge==2:
+            winning={k for k,v in counts.items() if v==1}
+        self.last_results=[]
+        for pid in self.round_players:
+            choice=self.votes.get(pid)
+            pts=(100 if choice=="0" else 350 if choice=="1" and counts["1"]==1 else 0) if self.challenge==1 else (250 if self.challenge==2 else 200) if choice in winning else 0
+            self.players[pid].score+=pts
+            label=self.choices[int(choice)] if choice in counts else "No choice"
+            self.last_results.append({"id":pid,"text":label,"author":self.players[pid].name,"label":f"{counts.get(choice,0)} chose this","points":pts,"votes":0})
+        self.last_results.sort(key=lambda r:-r["points"])
+        self.result_title="The chaos has spoken!"
+        self.result_note=" · ".join(f"{c}: {counts[str(i)]}" for i,c in enumerate(self.choices))
+        self._set_phase(Phase.REVEAL,self.reveal_ms)
 
 
 ALL_EXTRA_MODES: tuple[type[GameMode], ...] = (

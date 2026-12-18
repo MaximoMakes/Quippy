@@ -122,7 +122,7 @@ class TheImpostorGame(_BasePartyMode):
         ("Animals", "Penguin"), ("Animals", "Octopus"), ("Animals", "Giraffe"),
         ("Things", "Microscope"), ("Places", "Laundromat"), ("Activities", "Skiing"),
     )
-    STEPS = ["Secret clues", "Suspect ballot", "Final guess"]
+    STEPS = ["Secret clues", "Second clue", "Suspect ballot", "Final guess"]
 
     def _setup_round_prompt(self):
         if self.round_num == 1 or not getattr(self, "_words", []):
@@ -137,6 +137,7 @@ class TheImpostorGame(_BasePartyMode):
         self._impostors.append(self.impostor)
         self.category, self.secret = self._words.pop()
         self.clues = {}
+        self.second_clues = {}
         self.suspect_votes = {}
         self.prompt_text = f"Category: {self.category}. Write one subtle clue."
         self.stage_title = "Secret clues"
@@ -144,33 +145,48 @@ class TheImpostorGame(_BasePartyMode):
 
     def _writers(self):
         writers = super()._writers()
-        return [p for p in writers if p.id == self.impostor] if self.stage == 1 else writers
+        return [p for p in writers if p.id == self.impostor] if self.stage == 2 else writers
 
     def _answer_prompt(self, pid):
+        if self.stage == 2:
+            recap=" | ".join(f"{self.players[p].name}: {self.clues[p]} / {self.second_clues[p]}" for p in self.clues)
+            return f"Final guess — category: {self.category}.\nClues: {recap}\nWhat was the secret word? One shot."
         if self.stage == 1:
-            return f"Final guess — category: {self.category}.\nWhat was the secret word? One shot."
+            recap=" | ".join(f"{self.players[p].name}: {c}" for p,c in self.clues.items())
+            role="YOU ARE THE IMPOSTOR" if pid==self.impostor else f"SECRET WORD: {self.secret.upper()}"
+            return f"{role}\nFirst clues: {recap}\nWrite one NEW clue describing how someone might encounter the word. Do not repeat a clue."
         if pid == self.impostor:
             return f"YOU ARE THE IMPOSTOR.\nCategory: {self.category}. Blend in with a vague clue. Do not reveal your role."
         return f"YOU KNOW THE WORD: {self.secret.upper()}\nWrite a subtle clue without revealing the word itself."
 
     def handle_player_command(self, pid, cmd_type, payload):
-        if cmd_type == "answer" and self.phase == Phase.ANSWERING and self.stage == 0 and pid != self.impostor:
+        if cmd_type == "answer" and self.phase == Phase.ANSWERING and self.stage in (0,1) and pid != self.impostor:
             word = _normalized(str(payload.get("text", "")))
             if _normalized(self.secret) in word:
                 return CommandResult(False, "Don't include the secret word itself.", "SECRET_WORD")
+        if cmd_type=="answer" and self.phase==Phase.ANSWERING and self.stage==1 and _normalized(str(payload.get("text",""))) in {_normalized(c) for c in self.clues.values()}:
+            return CommandResult(False,"Give a different clue.","REPEATED_CLUE")
         return super().handle_player_command(pid, cmd_type, payload)
 
     def _options(self, pid):
-        if self.stage != 0:
+        if self.stage != 1:
             return []
-        return [{"id": p, "text": clue, "label": self.players[p].name}
+        return [{"id": p, "text": clue+" / "+self.second_clues.get(p,"[no clue]"), "label": self.players[p].name}
                 for p, clue in self.clues.items() if p != pid]
 
     def _after_answers(self):
         if self.stage == 0:
             self.clues = {p: self.submissions.get(p, "[no clue]") for p in self.round_players}
+            self.stage = 1
+            self.stage_title = "Second clue"
+            self.prompt_text = "Now that you have seen the first clues, give a NEW clue about where or how you might encounter the word."
+            self.submissions.clear()
+            self._set_phase(Phase.ANSWERING, min(self.answer_ms,35_000))
+            return
+        if self.stage == 1:
+            self.second_clues = {p:self.submissions.get(p,"[no clue]") for p in self.round_players}
             self.stage_title = "Suspect ballot"
-            self._set_phase(Phase.VOTING, self.vote_ms)
+            self._set_phase(Phase.VOTING,self.vote_ms)
             return
         guess = self.submissions.get(self.impostor, "")
         guessed = _normalized(guess) == _normalized(self.secret)
@@ -184,7 +200,7 @@ class TheImpostorGame(_BasePartyMode):
             else:
                 points = 150 if self.suspect_votes.get(p) == self.impostor else 0
             self.players[p].score += points
-            self.last_results.append({"id": p, "text": self.clues[p], "author": self.players[p].name,
+            self.last_results.append({"id": p, "text": self.clues[p]+" / "+self.second_clues.get(p,"[no clue]"), "author": self.players[p].name,
                                       "votes": counts[p], "points": points, "isImpostor": p == self.impostor,
                                       "label": "IMPOSTOR" if p == self.impostor else "INSIDER"})
         self.last_results.sort(key=lambda e: (not e["isImpostor"], -e["votes"]))
@@ -195,7 +211,7 @@ class TheImpostorGame(_BasePartyMode):
 
     def _score_round(self):
         self.suspect_votes = dict(self.votes)
-        self.stage = 1
+        self.stage = 2
         # All players now see the role reveal, but the secret isn't broadcast.
         self.stage_title = "Final guess"
         self.prompt_text = f"{self.players[self.impostor].name} was the impostor. One last chance to name the word! Category: {self.category}."
@@ -205,32 +221,32 @@ class TheImpostorGame(_BasePartyMode):
     def project_for_player(self, pid):
         out = super().project_for_player(pid)
         out["stageSteps"] = self.STEPS
-        out["stageIndex"] = 2 if self.stage == 1 else int(self.phase == Phase.VOTING)
-        if self.phase == Phase.ANSWERING and self.stage == 1 and pid != self.impostor:
+        out["stageIndex"] = 3 if self.stage == 2 else 2 if self.phase == Phase.VOTING else self.stage
+        if self.phase == Phase.ANSWERING and self.stage == 2 and pid != self.impostor:
             out["note"] = "The impostor is guessing. Keep the secret!"
         return out
 
     def project_for_presentation(self):
         out = super().project_for_presentation()
         out["stageSteps"] = self.STEPS
-        out["stageIndex"] = 2 if self.stage == 1 else int(self.phase == Phase.VOTING)
+        out["stageIndex"] = 3 if self.stage == 2 else 2 if self.phase == Phase.VOTING else self.stage
         return out
 
     def _narration_lines(self):
         if self.phase == Phase.ANSWERING:
             return [self.prompt_text]
         if self.phase == Phase.VOTING:
-            return [self.vote_title] + [f"{self.players[p].name} said: {clue}" for p, clue in self.clues.items()]
+            return [self.vote_title] + [f"{self.players[p].name} said: {clue}, then {self.second_clues.get(p,'[no clue]')}" for p, clue in self.clues.items()]
         return super()._narration_lines()
 
 
 class ChainReactionGame(_BasePartyMode):
     mode_id = "chain_reaction"
     display_name = "Chain Reaction"
-    description = "A four-person blind relay: build stories one beat at a time, then vote for the wildest complete chain."
+    description = "A four-person blind relay: write stories one beat at a time, then identify which opening led to your mystery ending."
     min_players = 4
     max_players = 8
-    STEPS = ["Opening", "Escalation", "Twist", "Ending"]
+    STEPS = ["Opening", "Escalation", "Twist", "Ending", "Reconstruct"]
     SEEDS = (
         "The elevator opens onto a beach.", "The mayor holds a press conference in a tiny hat.",
         "A package arrives with your name and tomorrow's date.", "The vending machine offers impossible items.",
@@ -245,6 +261,7 @@ class ChainReactionGame(_BasePartyMode):
     def _setup_round_prompt(self):
         seeds = self.rng.sample(self.SEEDS, len(self.round_players))
         self.chains = [[seed] for seed in seeds]
+        self.puzzles = {}
         self._set_beat()
 
     def _chain_index(self, pid):
@@ -253,7 +270,7 @@ class ChainReactionGame(_BasePartyMode):
     def _set_beat(self):
         self.stage_title = self.STEPS[self.stage]
         self.prompt_text = f"Beat {self.stage + 1} of 4: {self.STEPS[self.stage]}. Each writer can see only the last line."
-        self.vote_title = "Which complete story took the best unexpected turn?"
+        self.vote_title = "Which opening led to your mystery ending?"
 
     def _answer_prompt(self, pid):
         return f"Previous line: {self.chains[self._chain_index(pid)][-1]}\n{self.INSTRUCTIONS[self.stage]}"
@@ -267,30 +284,42 @@ class ChainReactionGame(_BasePartyMode):
             self._set_beat()
             self._set_phase(Phase.ANSWERING, self.answer_ms)
         else:
-            self.prompt_text = "See the entire story for the first time."
-            self.stage_title = "The final cut"
+            self.stage = 4
+            # Each player gets a chain whose opening they never saw. Offset two is
+            # the chain where they contributed the twist, not its opening or ending.
+            n = len(self.round_players)
+            for i,pid in enumerate(self.round_players):
+                target=(i-2)%n
+                choices=[j for j in range(n) if j!=i]
+                self.rng.shuffle(choices)
+                self.puzzles[pid]=(target,choices)
+            self.prompt_text = "You have a mystery ending. Trace it back to the original opening."
+            self.stage_title = "Reconstruct"
             self._set_phase(Phase.VOTING, self.vote_ms)
 
-    def _options(self, pid):
-        return [{"id": f"chain{i}", "text": f"Chain {i+1}", "parts": chain, "labels": ["Setup", *self.STEPS]}
-                for i, chain in enumerate(getattr(self, "chains", [])) if self.round_players[i] != pid]
+    def _options(self,pid):
+        if not self.puzzles:
+            return []
+        if pid is None:
+            # The shared screen shows endings only; never show their matched openings before the reveal.
+            return [{"id":f"ending{i}","text":chain[-1],"label":f"Mystery ending {i+1}"} for i,chain in enumerate(self.chains)]
+        _,choices=self.puzzles.get(pid,(None,[]))
+        return [{"id":f"chain{i}","text":self.chains[i][0]} for i in choices]
 
     def _score_round(self):
         self.last_results = []
-        for i, opt in enumerate(self._options(None)):
-            pid = self.round_players[i]
-            count = sum(v == opt["id"] for v in self.votes.values())
-            points = 150 * count
-            self.players[pid].score += points
-            self.players[pid].total_votes += count
+        correct = {pid for pid,(target,_) in self.puzzles.items() if self.votes.get(pid)==f"chain{target}"}
+        for i,chain in enumerate(self.chains):
+            solver=self.round_players[(i+2)%len(self.round_players)]
+            matched=solver in correct
+            points=200 if matched else 0
+            self.players[solver].score += points
             writers = [self.players[self.round_players[(i + stage) % len(self.round_players)]].name for stage in range(4)]
-            self.last_results.append({**opt, "author": self.players[pid].name, "label": "Written by " + " → ".join(writers),
-                                      "votes": count, "points": points})
-        self.last_results.sort(key=lambda e: -e["votes"])
-        top = self.last_results[0]["votes"]
-        winners = [e["text"] for e in self.last_results if e["votes"] == top]
-        self.result_title = " & ".join(winners) + " wins!" if top else "No votes this round."
-        self.result_note = "Every chain was written by four different players. Starting writers receive 150 points per vote."
+            self.last_results.append({"id":f"chain{i}","text":f"Chain {i+1}","parts":chain,"labels":["Setup",*self.STEPS[:4]],
+                                      "author":self.players[solver].name,"label":("SOLVED" if matched else "UNSOLVED")+" · "+" → ".join(writers),
+                                      "votes":int(matched),"points":points})
+        self.result_title=f"{len(correct)} of {len(self.chains)} stories reconstructed!"
+        self.result_note="200 points for matching your mystery ending to its original opening. Here are the complete four-writer stories."
         self._set_phase(Phase.REVEAL, self.reveal_ms)
 
     def project_for_player(self, pid):
@@ -298,6 +327,9 @@ class ChainReactionGame(_BasePartyMode):
         out["stageSteps"] = self.STEPS
         out["stageIndex"] = self.stage
         out["maxAnswerLength"] = 120
+        if out["screen"]=="modeVote":
+            index,_=self.puzzles[pid]
+            out["evidence"]=[{"label":"Mystery ending","text":self.chains[index][-1]}]
         return out
 
     def project_for_presentation(self):
@@ -308,7 +340,9 @@ class ChainReactionGame(_BasePartyMode):
 
     def _narration_lines(self):
         if self.phase == Phase.VOTING:
-            return [self.vote_title] + [line for i, chain in enumerate(self.chains) for line in [f"Chain {i+1}.", *chain]]
+            return [self.vote_title, "Choose the original opening that matches your assigned ending."]
+        if self.phase == Phase.REVEAL:
+            return [self.result_title] + [line for i,chain in enumerate(self.chains) for line in [f"Chain {i+1}.",*chain]]
         return super()._narration_lines()
 
 

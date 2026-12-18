@@ -5,16 +5,16 @@ export const MODE_ART = {
  court_of_quippy:["THE COURT","The Court of Quippy","Absurd cases. Two arguments. One ridiculous verdict.","court","#542c31","#e7c38a"],
  context_collapse:["CONTEXT / COLLAPSE","Context Collapse","Three writers. One spectacular misunderstanding.","chain","#273756","#b9f2bc"],
  quippy_news:["QNN","Quippy News Network","Breaking news from an entirely fictional world.","news","#233b61","#ffb4a8"],
- the_defendant:["ON TRIAL","The Defendant","Invent alibis and evidence, then deliver a jury verdict.","court","#694535","#e7c38a"],
- terrible_investments:["BAD IDEAS","Terrible Investments","Pitch, sabotage, pivot: save the worst business.","chart","#355e4c","#d4eda7"],
- certified_liar:["TRUE?","Certified Liar","Test strange claims and risk fictional points on your confidence.","speech","#55466c","#f4bf9b"],
+ the_defendant:["ON TRIAL","The Defendant","Two legal sides, surprise jury exhibits, rebuttals, and a neutral verdict.","court","#694535","#e7c38a"],
+ terrible_investments:["BAD IDEAS","Terrible Investments","Pitch, sabotage, pivot, then split three chips among rival companies.","chart","#355e4c","#d4eda7"],
+ certified_liar:["TRUE?","Certified Liar","Fact-check claims, build a streak, and spend only two high-stakes chips.","speech","#55466c","#f4bf9b"],
  absolute_cinema:["TAKE ONE","Absolute Cinema","Co-write three films and hear the host perform them.","film","#42405c","#ffcb83"],
- breaking_news:["EXTRA!","Breaking News","Finish a fictional headline.","news","#493955","#ffc5c5"],
- doodle_duel:["DRAW!","Doodle Duel","Draw on your phone and vote in a live art gallery.","pencil","#4b657a","#f9ddad"],
- absolute_chaos:["CHAOS!","Absolute Chaos","A rotating mix of party challenges.","chain","#634267","#e0c4fa"],
+ breaking_news:["EXTRA!","Breaking News","Race the deadline: exact word counts and mandatory keywords.","news","#493955","#ffc5c5"],
+ doodle_duel:["DRAW!","Doodle Duel","Draw secret subjects and decode a rival’s mystery artwork.","pencil","#4b657a","#f9ddad"],
+ absolute_chaos:["CHAOS!","Absolute Chaos","Four strategy games: minority rule, heist, lone wolf, and swarm.","chain","#634267","#e0c4fa"],
  bluff_battle:["BLUFF BATTLE","Bluff Battle","Plant phony facts, catch the real answer, fool the room.","speech","#142f50","#7ce3e6"],
- the_impostor:["IMPOSTOR","The Impostor","One undercover player. Secret clues. One last guess.","court","#3f2723","#ffbb66"],
- chain_reaction:["CHAIN REACTION","Chain Reaction","Four writers. Only the last line. One unpredictable story.","chain","#642843","#ffd1a1"]
+ the_impostor:["IMPOSTOR","The Impostor","One undercover player. Two clue rounds, one suspect ballot, one last guess.","court","#3f2723","#ffbb66"],
+ chain_reaction:["CHAIN REACTION","Chain Reaction","Four blind writers. Reconstruct the original opening from a mystery ending.","chain","#642843","#ffd1a1"]
 };
 const shapes={
  speech:'<path d="M12 16H88V58H52L37 76V58H12Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><path d="M26 32H74M26 43H60" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
