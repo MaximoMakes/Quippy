@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import atexit
+import hashlib
 import io
+import platform
+import tarfile
 import logging
 import os
 from pathlib import Path
@@ -26,8 +29,38 @@ def configured():
     return bool(os.environ.get("QUIPPY_NATIVE_TTS_PATH", "").strip())
 
 
+_ASSETS = {
+    "x86_64": ("x86_64", "9abff0aa138a804e44052952d8c3bdaae247fb267ca8f4b83fe178897d1a0559"),
+    "aarch64": ("aarch64", "2b9a727bffd86ea6d73370d675cbd91a7db118f11b7f5a60343c2d5da12b187a"),
+}
+
+
+def install(path: Path):
+    """Install a pinned, checksum-verified binary, including on a persistent volume."""
+    if path.is_file():
+        return path
+    arch, checksum = _ASSETS[platform.machine()]
+    url = f"https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-{arch}-unknown-linux-gnu.tar.gz"
+    with urllib.request.urlopen(url, timeout=40) as response:
+        data = response.read(20 * 1024 * 1024)
+    if hashlib.sha256(data).hexdigest() != checksum:
+        raise RuntimeError("Pocket TTS release checksum mismatch")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            member = next(m for m in archive.getmembers() if Path(m.name).name == "pocket-tts" and m.isfile())
+            tmp.write_bytes(archive.extractfile(member).read())
+            tmp.chmod(0o755)
+            os.replace(tmp, path)
+        return path
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def ready():
-    return configured() and Path(os.environ["QUIPPY_NATIVE_TTS_PATH"]).is_file()
+    return configured() and (Path(os.environ["QUIPPY_NATIVE_TTS_PATH"]).is_file() or
+                             os.environ.get("QUIPPY_NATIVE_TTS_INSTALL") == "1")
 
 
 def _stop():
@@ -72,11 +105,20 @@ def _ensure_server():
         return True
     if not ready() or time.monotonic() < _BACKOFF_UNTIL:
         return False
+    executable = Path(os.environ["QUIPPY_NATIVE_TTS_PATH"]).resolve()
+    if not executable.is_file():
+        try:
+            install(executable)
+            _LOG.info("Installed verified native Pocket TTS on persistent storage")
+        except (OSError, ValueError, RuntimeError, KeyError, StopIteration, tarfile.TarError):
+            _LOG.warning("Could not install the verified native Pocket TTS executable")
+            _BACKOFF_UNTIL = time.monotonic() + 90
+            return False
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         _PORT = sock.getsockname()[1]
     env = {**os.environ, "RAYON_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
-    cmd = [str(Path(os.environ["QUIPPY_NATIVE_TTS_PATH"]).resolve()), "serve",
+    cmd = [str(executable), "serve",
            "--host", "127.0.0.1", "--port", str(_PORT), "--quantize", "--default-voice", "marius"]
     model = os.environ.get("QUIPPY_NATIVE_TTS_LANGUAGE", "").strip()
     if model:
