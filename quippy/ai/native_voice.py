@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import atexit
+from collections import OrderedDict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import io
 import platform
@@ -23,6 +25,10 @@ _LOCK = threading.Lock()
 _PROC = None
 _PORT = None
 _BACKOFF_UNTIL = 0.0
+_REFERENCE_SERVER = None
+_REFERENCES = OrderedDict()
+_REFERENCE_KEYS = {}
+_REFERENCE_LOCK = threading.Lock()
 
 
 def configured():
@@ -90,7 +96,14 @@ def _watch_memory(proc):
         return
     while proc.poll() is None:
         try:
-            if int(path.read_text().strip()) > limit * .87:
+            current = int(path.read_text().strip())
+            # Reclaimable inactive file cache is not process working-set memory.
+            try:
+                stats = dict(line.split() for line in Path("/sys/fs/cgroup/memory.stat").read_text().splitlines())
+                current -= int(stats.get("inactive_file", 0))
+            except (OSError, ValueError):
+                pass
+            if current > limit * .87:
                 _LOG.warning("Native speech worker reached the container memory safety threshold")
                 proc.kill()
                 return
@@ -147,21 +160,56 @@ def _ensure_server():
     return False
 
 
+class _ReferenceHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        with _REFERENCE_LOCK:
+            data = _REFERENCES.get(self.path)
+        if data is None:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def _reference_url(speaker: Path) -> str:
+    """A private loopback URL enables upstream's bounded speaker-state cache."""
+    global _REFERENCE_SERVER
+    stat = speaker.stat()
+    key = (str(speaker.resolve()), stat.st_size, stat.st_mtime_ns)
+    with _REFERENCE_LOCK:
+        if _REFERENCE_SERVER is None:
+            _REFERENCE_SERVER = ThreadingHTTPServer(("127.0.0.1", 0), _ReferenceHandler)
+            threading.Thread(target=_REFERENCE_SERVER.serve_forever, daemon=True).start()
+        route = _REFERENCE_KEYS.get(key)
+        if route not in _REFERENCES:
+            data = speaker.read_bytes()
+            if not 1 <= len(data) <= 16 * 1024 * 1024:
+                raise ValueError("Reference size outside permitted limits")
+            route = "/" + uuid.uuid4().hex + speaker.suffix.lower()
+            _REFERENCE_KEYS[key] = route
+            _REFERENCES[route] = data
+            while len(_REFERENCES) > 6:
+                old, _ = _REFERENCES.popitem(last=False)
+                for k, v in list(_REFERENCE_KEYS.items()):
+                    if v == old:
+                        del _REFERENCE_KEYS[k]
+        else:
+            _REFERENCES.move_to_end(route)
+        return f"http://127.0.0.1:{_REFERENCE_SERVER.server_port}{route}"
+
+
 def _make_request(text, speaker):
     url = f"http://127.0.0.1:{_PORT}/tts"
     if isinstance(speaker, Path):
-        boundary = uuid.uuid4().hex
-        prefix = (
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{text}\r\n"
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"voice_wav\"; filename=\"reference{speaker.suffix}\"\r\n"
-            "Content-Type: application/octet-stream\r\n\r\n"
-        ).encode()
-        body = prefix + speaker.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
-        headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
-    else:
-        body = urllib.parse.urlencode({"text": text, "voice_url": speaker}).encode()
-        headers = {"Content-Type": "application/x-www-form-urlencoded"}
-    return urllib.request.Request(url, body, headers)
+        speaker = _reference_url(speaker)
+    body = urllib.parse.urlencode({"text": text, "voice_url": speaker}).encode()
+    return urllib.request.Request(url, body, {"Content-Type": "application/x-www-form-urlencoded"})
 
 
 def _repair_streamed_wav(raw):

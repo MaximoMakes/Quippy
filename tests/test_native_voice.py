@@ -3,6 +3,8 @@ import struct
 import tempfile
 import unittest
 import wave
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 from quippy.ai import native_voice, provider
@@ -18,12 +20,15 @@ class NativeVoice(unittest.TestCase):
             python.assert_not_called()
         self.assertIsNone(native_voice._repair_streamed_wav(b"RIFFfake"))
 
-    def test_native_is_not_a_public_listener_and_uses_multipart_for_refs(self):
+    def test_native_reference_cache_is_private_and_stable(self):
         with tempfile.TemporaryDirectory() as temp:
             path=Path(temp)/"voice.wav";path.write_bytes(b"sample")
             with patch.object(native_voice,"_PORT",18081):
                 req=native_voice._make_request("Hello",path)
                 self.assertEqual(req.full_url,"http://127.0.0.1:18081/tts")
-                self.assertIn(b'filename="reference.wav"',req.data)
-                self.assertIn(b'name="voice_wav"',req.data)
-                self.assertIn(b"sample",req.data)
+                data=urllib.parse.parse_qs(req.data.decode())
+                url=data["voice_url"][0]
+                self.assertTrue(url.startswith("http://127.0.0.1:"))
+                self.assertEqual(url,native_voice._reference_url(path))
+                with urllib.request.urlopen(url,timeout=2) as response:
+                    self.assertEqual(response.read(),b"sample")

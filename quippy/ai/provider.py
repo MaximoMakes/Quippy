@@ -418,7 +418,7 @@ def synthesize_speech(
     """Try Pocket TTS, then the configured external endpoint for custom voice only."""
     from . import native_voice
     if native_voice.configured():
-        speaker = (resolve_voice_prompt_path(base_dir) if voice == "custom" else
+        speaker = ((resolve_reference_voice_path(base_dir) or resolve_voice_prompt_path(base_dir)) if voice == "custom" else
                    NARRATOR_PRESETS.get(voice) or resolve_narrator_reference(voice, base_dir))
         clean = prepare_spoken_text(text.strip()[:500])
         audio = native_voice.synthesize(clean, speaker) if clean else None
