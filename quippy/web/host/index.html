@@ -106,7 +106,8 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
           <option value="duo">Sidekick &amp; Quipity — co-hosts</option>
       <option value="sidekick">Sidekick — clever &amp; deadpan</option>
       <option value="quipity">Quipity — warm &amp; witty</option>
-      <option value="gamer">Gaming commentator</option>
+      <option value="gamer">Markiplier (synthetic AI voice)</option>
+      <option value="rfk">RFK Jr. (synthetic AI voice)</option>
       <option value="custom">My Voice (Custom)</option>
           <option value="professional">The Professional</option>
           <option value="reggie">Reggie</option>
@@ -154,9 +155,10 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
 <script type="module">
 import { QuippySocket } from "/shared/quippy-ws.js";
 import { QuippyAudio } from "/shared/audio.js";
-import { mountGallery,syncGallery,modeInfo } from "/shared/mode-gallery.js";
+import { mountGallery,syncGallery,modeInfo,applyMode } from "/shared/mode-gallery.js";
 
 const $ = (id) => document.getElementById(id);
+const hostAudio = new QuippyAudio();
 let sock = null;
 let cur = null;
 let queueDraft = [];
@@ -191,6 +193,7 @@ async function loadDiag() {
 $("refreshDiagBtn").onclick=()=>loadDiag().catch(()=>{$("diagOut").textContent="Diagnostics unavailable";});
 
 function connect(room, token) {
+  hostAudio.setVoiceSession(room,token,true);
   $("authBox").hidden = true;
   $("dash").hidden = false;
   try {
@@ -211,6 +214,7 @@ function connect(room, token) {
 
 function render(s) {
   cur = s;
+  applyMode(s.mode);
   $("roomInfo").textContent = `Room ${s.room} • ${modeInfo(s.mode)[1]}`;
   $("phasePill").textContent = s.phase.toUpperCase();
   $("timerPill").textContent = s.paused ? `PAUSED (${s.secs}s)` : `${s.secs}s`;
@@ -220,7 +224,9 @@ function render(s) {
   }
 
   if (s.modes && $("modeSelect").options.length === 0) {
+    $("playlistMode").replaceChildren();
     for (const m of s.modes) {
+      $("playlistMode").add(new Option(m.name, m.id));
       $("modeSelect").add(new Option(m.name, m.id));
     }
     mountGallery($("hostModeGallery"),$("modeSelect"),s.modes,id=>sock?.send("switch_mode",{mode:id}));
@@ -310,7 +316,6 @@ if (initRoom && initToken) {
   $("connectHostBtn").onclick = () => connect($("roomCodeIn").value.trim().toUpperCase(), $("hostTokenIn").value.trim());
 }
 
-const hostAudio = new QuippyAudio();
 $("hostNarratorSelect").value = hostAudio.personality;
 $("hostNarratorSelect").onchange = (e) => hostAudio.setPersonality(e.target.value);
 $("testHostVoiceBtn").onclick = async () => {

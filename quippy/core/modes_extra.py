@@ -105,7 +105,7 @@ class _BasePartyMode(GameMode):
         self.narration_remaining_ms = 0
         if self.narration_enabled and phase in (Phase.ANSWERING, Phase.VOTING, Phase.REVEAL):
             self.narration_remaining_ms = duration_ms
-            self.narration_until_ms = now + ((420_000 if self.mode_id=="absolute_cinema" else 180_000) if phase == Phase.VOTING else 60_000)
+            self.narration_until_ms = now + ((420_000 if self.mode_id in ("absolute_cinema", "chain_reaction") else 180_000) if phase == Phase.VOTING else 60_000)
         self._bump()
 
     def set_narration_enabled(self, enabled):
@@ -431,6 +431,9 @@ class _BasePartyMode(GameMode):
             "maxAnswerLength": 200,
             "note": "Locked in. Watch the main screen.",
         }
+        if self.mode_id in ("terrible_investments", "absolute_cinema"):
+            out["stageSteps"] = ["Pitch", "Sabotage", "Rescue"] if self.mode_id == "terrible_investments" else list(self.ACTS)
+            out["stageIndex"] = self.stage
         if screen == "modeVote":
             out["options"] = self._options(player_id)
         return out
@@ -464,6 +467,8 @@ class _BasePartyMode(GameMode):
             "narrating": bool(self.narration_until_ms),
             "paused": self.paused,
             "extraMode": True,
+            "stageSteps": ["Pitch", "Sabotage", "Rescue"] if self.mode_id == "terrible_investments" else list(self.ACTS) if self.mode_id == "absolute_cinema" else [],
+            "stageIndex": self.stage,
             "stageTitle": self.stage_title,
             "voteTitle": self.vote_title,
             "resultTitle": self.result_title,

@@ -65,6 +65,7 @@ const NARRATOR_LINES = {
     final: "One last prompt. Big fella, this is your moment.",
     winner: "Congratulations! You have officially outperformed everyone at being ridiculous.",
   },
+  rfk: {"lobby": "Welcome to Quippy. Let's see what this room can come up with.", "intro": "A fresh challenge. Pay attention to the details.", "answering": "You have time to make a good decision. Or a very funny one.", "voting": "The decision is yours. Cast your vote.", "reveal": "Here is how the room decided.", "landslide": "Well, that is a remarkably decisive result.", "final": "One last challenge remains.", "winner": "Congratulations to our champion. And thank you for playing."},
   quipity: {
     lobby: "Oh, hello there! I'm Quipity. Come on in. We're going to have such a wonderfully silly time!",
     intro: "Ready for a little mischief? Here comes the next round!",
@@ -509,7 +510,8 @@ export class QuippyAudio {
     }
   }
 
-  setVoiceSession(room, token) {
+  setVoiceSession(room, token, preview = false) {
+    this._previewSession = preview;
     this._voiceSession = room && token ? { room, token } : {};
     this._syncVoiceSession();
   }
@@ -522,11 +524,11 @@ export class QuippyAudio {
 
   _serverVoice() {
     if (this.personality === "duo") return "sidekick";
-    return ["custom", "gamer", "quipity", "sidekick"].includes(this.personality) ? this.personality : null;
+    return ["custom", "gamer", "rfk", "quipity", "sidekick"].includes(this.personality) ? this.personality : null;
   }
 
   _syncVoiceSession() {
-    if (!this._voiceSession.room) return;
+    if (!this._voiceSession.room || this._previewSession) return;
     const payload = { ...this._voiceSession, voice: this.personality === "duo" ? "duo" : this._serverVoice() || "browser", pace: this.enabled && !this.muted };
     // Serialize updates so a quick selector change cannot leave the wrong prefetch voice.
     this._voiceSync = (this._voiceSync || Promise.resolve()).catch(() => {}).then(() =>
@@ -563,7 +565,7 @@ export class QuippyAudio {
     } catch {}
 
     if (token !== this._speechSeqToken || this.muted || this.personality !== personality) return;
-    const label = voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : "Gaming commentator";
+    const label = voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : voice === "rfk" ? "RFK Jr. (AI voice)" : "Markiplier (AI voice)";
     console.warn(label + " synthesis unavailable. Check the Quippy server and voice setup.");
     if(this.allowBrowserFallback && "speechSynthesis" in window){
       this.onSubtitle(raw + " [device voice fallback]");
@@ -647,7 +649,7 @@ export class QuippyAudio {
 
       if (token !== this._speechSeqToken) return;
       if (voice) {
-        if (line && this.personality === personality) this.onSubtitle(line + " [" + (voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : "Gaming commentator") + " unavailable — check voice setup]");
+        if (line && this.personality === personality) this.onSubtitle(line + " [" + (voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : voice === "rfk" ? "RFK Jr. (AI voice)" : "Markiplier (AI voice)") + " unavailable — check voice setup]");
         return;
       }
       if (line) await this._speakBrowser(line);

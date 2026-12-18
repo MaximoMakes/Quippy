@@ -21,6 +21,16 @@ NARRATOR_LINES = {
         "final": "One last challenge. Everything is on the line.",
         "winner": "Incredible. Give it up for our champion!"
     },
+    "rfk": {
+        "lobby": "Welcome to Quippy. Let's see what this room can come up with.",
+        "intro": "A fresh challenge. Pay attention to the details.",
+        "answering": "You have time to make a good decision. Or a very funny one.",
+        "voting": "The decision is yours. Cast your vote.",
+        "reveal": "Here is how the room decided.",
+        "landslide": "Well, that is a remarkably decisive result.",
+        "final": "One last challenge remains.",
+        "winner": "Congratulations to our champion. And thank you for playing."
+    },
     "quipity": {
         "lobby": "Oh, hello there! I'm Quipity. Come on in. We're going to have such a wonderfully silly time!",
         "intro": "Ready for a little mischief? Here comes the next round!",

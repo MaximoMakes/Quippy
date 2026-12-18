@@ -11,7 +11,10 @@ export const MODE_ART = {
  absolute_cinema:["TAKE ONE","Absolute Cinema","Co-write three films and hear the host perform them.","film","#42405c","#ffcb83"],
  breaking_news:["EXTRA!","Breaking News","Finish a fictional headline.","news","#493955","#ffc5c5"],
  doodle_duel:["DRAW!","Doodle Duel","Draw on your phone and vote in a live art gallery.","pencil","#4b657a","#f9ddad"],
- absolute_chaos:["CHAOS!","Absolute Chaos","A rotating mix of party challenges.","chain","#634267","#e0c4fa"]
+ absolute_chaos:["CHAOS!","Absolute Chaos","A rotating mix of party challenges.","chain","#634267","#e0c4fa"],
+ bluff_battle:["BLUFF BATTLE","Bluff Battle","Plant phony facts, catch the real answer, fool the room.","speech","#142f50","#7ce3e6"],
+ the_impostor:["IMPOSTOR","The Impostor","One undercover player. Secret clues. One last guess.","court","#3f2723","#ffbb66"],
+ chain_reaction:["CHAIN REACTION","Chain Reaction","Four writers. Only the last line. One unpredictable story.","chain","#642843","#ffd1a1"]
 };
 const shapes={
  speech:'<path d="M12 16H88V58H52L37 76V58H12Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><path d="M26 32H74M26 43H60" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',

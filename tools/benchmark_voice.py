@@ -11,12 +11,12 @@ import time
 import wave
 from pathlib import Path
 from quippy.ai.provider import (synthesize_speech, prepare_spoken_text, _speech_temperature,
-    _speech_steps, NARRATOR_PRESETS, resolve_voice_prompt_path, _plausible_speech, _shape_quipity)
+    _speech_steps, NARRATOR_PRESETS, resolve_narrator_reference, resolve_voice_prompt_path, _plausible_speech, _shape_quipity)
 
 LINES=("Welcome to Quippy!","Three raccoons in a trench coat.","What is the worst thing to say on your first day of work?")
 
 def native_clip(binary,voice,text,quantize=False,language=None):
-    speaker=NARRATOR_PRESETS.get(voice) if voice!="custom" else resolve_voice_prompt_path()
+    speaker=(NARRATOR_PRESETS.get(voice) or resolve_narrator_reference(voice)) if voice!="custom" else resolve_voice_prompt_path()
     if not speaker: raise RuntimeError("Voice state unavailable.")
     with tempfile.TemporaryDirectory() as tmp:
         output=Path(tmp)/"speech.wav"
@@ -43,7 +43,7 @@ def run(label, synth, repeat):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--voice",default="sidekick",choices=["custom","quipity","sidekick","gamer"])
+    parser.add_argument("--voice",default="sidekick",choices=["custom","quipity","sidekick","gamer","rfk"])
     parser.add_argument("--native",type=Path,help="Official standalone Pocket TTS executable")
     parser.add_argument("--native-only",action="store_true")
     parser.add_argument("--quantize",action="store_true",help="Experimental native int8 comparison")

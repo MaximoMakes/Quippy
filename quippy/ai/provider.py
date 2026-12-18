@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import array
+import base64
+import hashlib
+import tempfile
+from functools import lru_cache
 import io
 import json
 import logging
@@ -54,10 +58,58 @@ _POCKET_CACHE: dict[str, Any] = {
     "state_path": None,
     "voice_state": None,
     "preset_states": {},
+    "reference_states": {},
 }
 
-# Stock Pocket TTS speaker, not a recording or clone of a real creator.
-NARRATOR_PRESETS = {"gamer": "javert", "quipity": "alba", "sidekick": "marius"}
+# Stock speakers and authorized, explicitly synthetic game narrators.
+NARRATOR_PRESETS = {"quipity": "alba", "sidekick": "marius"}
+REFERENCE_NARRATORS = {"gamer": "gamer.wav", "rfk": "rfk.wav"}
+
+_REFERENCE_DIR = None
+
+@lru_cache(maxsize=4)
+def _decode_private_reference(voice: str, encoded: str) -> Path | None:
+    """Decode server-only compressed excerpts once, never serve or log them."""
+    global _REFERENCE_DIR
+    try:
+        compressed = base64.b64decode(encoded, validate=True)
+        if not 1000 <= len(compressed) <= 300_000:
+            return None
+        if _REFERENCE_DIR is None:
+            _REFERENCE_DIR = tempfile.TemporaryDirectory(prefix="quippy-narrators-")
+        digest = hashlib.sha256(compressed).hexdigest()[:16]
+        path = Path(_REFERENCE_DIR.name) / f"{voice}-{digest}.wav"
+        if not path.is_file():
+            subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", "pipe:0",
+                            "-t", "12", "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(path)],
+                           input=compressed, check=True, capture_output=True, timeout=20)
+        return path
+    except (OSError, ValueError, subprocess.SubprocessError):
+        _LOG.warning("Private reference for narrator %s could not be decoded", voice)
+        return None
+
+
+def resolve_narrator_reference(voice: str, base_dir: Path | None = None) -> Path | None:
+    if voice not in REFERENCE_NARRATORS:
+        return None
+    override = os.environ.get(f"QUIPPY_{voice.upper()}_REFERENCE_PATH", "").strip()
+    if override:
+        path = Path(override).expanduser()
+        return path if path.is_file() else None
+    prefix = f"QUIPPY_{voice.upper()}_REFERENCE_B64_"
+    parts = sorted((key, value) for key, value in os.environ.items() if key.startswith(prefix) and key[len(prefix):].isdigit())
+    if parts:
+        expected = [f"{prefix}{i:02d}" for i in range(1, len(parts) + 1)]
+        if [key for key, _ in parts] != expected:
+            return None
+        return _decode_private_reference(voice, "".join(value for _, value in parts))
+    roots = ([base_dir / "quippy", base_dir] if base_dir else [])
+    roots.append(Path(__file__).resolve().parent.parent)
+    for root in roots:
+        path = root / "assets" / "narrator_refs" / REFERENCE_NARRATORS[voice]
+        if path.is_file():
+            return path
+    return None
 
 
 def resolve_voice_state_path(base_dir: Path | None = None) -> Path | None:
@@ -237,9 +289,9 @@ def synthesize_pocket_tts(
     if not clean:
         return None
     preset = NARRATOR_PRESETS.get(voice)
-    if voice != "custom" and preset is None:
+    if voice != "custom" and preset is None and voice not in REFERENCE_NARRATORS:
         return None
-    state_path = None if preset else (voice_state_path or resolve_voice_prompt_path(base_dir=base_dir))
+    state_path = None if preset else (resolve_narrator_reference(voice, base_dir) if voice in REFERENCE_NARRATORS else (voice_state_path or resolve_voice_prompt_path(base_dir=base_dir)))
     if not preset and (state_path is None or not state_path.is_file()):
         _LOG.warning("Custom voice source is missing; check QUIPPY_VOICE_STATE_PATH and QUIPPY_VOICE_REFERENCE_PATH")
         return None
@@ -266,6 +318,7 @@ def synthesize_pocket_tts(
                 model = TTSModel.load_model(temp=_speech_temperature(), sampler_decode_steps=_speech_steps())
                 _POCKET_CACHE["model"] = model
                 _POCKET_CACHE["preset_states"] = {}
+                _POCKET_CACHE["reference_states"] = {}
                 _POCKET_CACHE["state_path"] = None
                 _POCKET_CACHE["voice_state"] = None
             if preset:
@@ -276,10 +329,16 @@ def synthesize_pocket_tts(
             else:
                 stat = state_path.stat()
                 state_key = (resolved_str, stat.st_mtime_ns, stat.st_size)
-                if _POCKET_CACHE["state_path"] != state_key or _POCKET_CACHE["voice_state"] is None:
+                if voice in REFERENCE_NARRATORS:
+                    states = _POCKET_CACHE.setdefault("reference_states", {})
+                    if voice not in states or states[voice][0] != state_key:
+                        states[voice] = (state_key, model.get_state_for_audio_prompt(resolved_str))
+                    voice_state = states[voice][1]
+                elif _POCKET_CACHE["state_path"] != state_key or _POCKET_CACHE["voice_state"] is None:
                     _POCKET_CACHE["voice_state"] = model.get_state_for_audio_prompt(resolved_str)
                     _POCKET_CACHE["state_path"] = state_key
-                voice_state = _POCKET_CACHE["voice_state"]
+                if voice == "custom":
+                    voice_state = _POCKET_CACHE["voice_state"]
             sr = getattr(model, "sample_rate", 24000)
             temperature = _speech_temperature()
             wav_bytes = None

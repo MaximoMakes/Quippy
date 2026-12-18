@@ -2,12 +2,14 @@ import asyncio
 import sys
 import types
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 from quippy.ai import provider
 from quippy.server.voice_cache import VoiceCache
 
 class TestNarratorPresets(unittest.TestCase):
-    def test_stock_voice_is_loaded_once_and_does_not_use_custom_state(self):
+    def test_stock_and_reference_voices_are_cached_independently(self):
         class Model:
             sample_rate = 24000
             def __init__(self):
@@ -20,20 +22,27 @@ class TestNarratorPresets(unittest.TestCase):
                 return [0.1, -0.1, 0.2] * 8000
         model = Model()
         fake = types.SimpleNamespace(TTSModel=types.SimpleNamespace(load_model=lambda **kwargs: model))
-        with patch.dict(sys.modules, {"pocket_tts": fake}), patch.dict(provider._POCKET_CACHE, {"model": None, "state_path": None, "voice_state": None, "preset_states": {}}):
-            self.assertTrue(provider.synthesize_speech("first", voice="gamer")[0].startswith(b"RIFF"))
-            self.assertTrue(provider.synthesize_speech("second", voice="gamer")[0].startswith(b"RIFF"))
-            self.assertEqual(model.calls, ["javert"])
-            self.assertEqual(model.asserted, "javert")
-            self.assertTrue(provider.synthesize_speech("Hello, lovely people!", voice="quipity")[0].startswith(b"RIFF"))
-            self.assertEqual(model.calls, ["javert", "alba"])
-            self.assertEqual(model.asserted, "alba")
-            self.assertTrue(provider.synthesize_speech("Again", voice="quipity")[0].startswith(b"RIFF"))
-            self.assertEqual(model.calls, ["javert", "alba"])
-            self.assertTrue(provider.synthesize_speech("Big fella.", voice="sidekick")[0].startswith(b"RIFF"))
-            self.assertEqual(model.calls, ["javert", "alba", "marius"])
-            self.assertEqual(model.asserted, "marius")
-            self.assertIsNone(provider.synthesize_speech("unknown", voice="not-allowed"))
+        with tempfile.TemporaryDirectory() as folder:
+            refs = {name: Path(folder) / (name + ".wav") for name in ("gamer", "rfk")}
+            for ref in refs.values():
+                ref.write_bytes(provider._pcm_to_wav_bytes([0.1] * 24000))
+            with patch.dict(sys.modules, {"pocket_tts": fake}), patch.dict(provider._POCKET_CACHE, {"model": None, "state_path": None, "voice_state": None, "preset_states": {}}), patch.dict("os.environ", {"QUIPPY_GAMER_REFERENCE_PATH": str(refs["gamer"]), "QUIPPY_RFK_REFERENCE_PATH": str(refs["rfk"])}):
+                self.assertTrue(provider.synthesize_speech("first", voice="gamer")[0].startswith(b"RIFF"))
+                self.assertTrue(provider.synthesize_speech("Hello", voice="rfk")[0].startswith(b"RIFF"))
+                gamer = str(provider.resolve_narrator_reference("gamer").resolve())
+                rfk = str(provider.resolve_narrator_reference("rfk").resolve())
+                self.assertTrue(provider.synthesize_speech("second", voice="gamer")[0].startswith(b"RIFF"))
+                self.assertEqual(model.calls, [gamer, rfk])
+                self.assertEqual(model.asserted, gamer)
+                self.assertTrue(provider.synthesize_speech("Hello, lovely people!", voice="quipity")[0].startswith(b"RIFF"))
+                self.assertEqual(model.calls, [gamer, rfk, "alba"])
+                self.assertEqual(model.asserted, "alba")
+                self.assertTrue(provider.synthesize_speech("Again", voice="quipity")[0].startswith(b"RIFF"))
+                self.assertEqual(model.calls, [gamer, rfk, "alba"])
+                self.assertTrue(provider.synthesize_speech("Big fella.", voice="sidekick")[0].startswith(b"RIFF"))
+                self.assertEqual(model.calls, [gamer, rfk, "alba", "marius"])
+                self.assertEqual(model.asserted, "marius")
+                self.assertIsNone(provider.synthesize_speech("unknown", voice="not-allowed"))
 
 class TestVoiceIsolation(unittest.IsolatedAsyncioTestCase):
     async def test_cache_separates_speakers(self):

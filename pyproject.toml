@@ -24,4 +24,4 @@ include = ["quippy", "quippy.*"]
 namespaces = false
 
 [tool.setuptools.package-data]
-quippy = ["assets/default_voice_cues/*", "web/*/*", "packs/*.json"]
+quippy = ["assets/default_voice_cues/*", "assets/narrator_refs/*.wav", "web/*/*", "packs/*.json"]

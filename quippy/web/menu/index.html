@@ -109,7 +109,7 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
     </div>
     <div class="classic-setup">
       <div class="eyebrow">YOUR SHOW HOST</div><h3>Choose a narrator</h3>
-      <select id="setupNarrator" aria-label="Narrator"><option value="custom">My Voice (Custom)</option><option value="quipity">Quipity — warm &amp; witty</option><option value="sidekick">Sidekick — clever &amp; deadpan</option><option value="duo">Sidekick &amp; Quipity — co-hosts</option><option value="gamer">Gaming Commentator</option><option value="browser">Browser voice</option></select>
+      <select id="setupNarrator" aria-label="Narrator"><option value="custom">My Voice (Custom)</option><option value="quipity">Quipity — warm &amp; witty</option><option value="sidekick">Sidekick — clever &amp; deadpan</option><option value="duo">Sidekick &amp; Quipity — co-hosts</option><option value="gamer">Markiplier (synthetic AI voice)</option><option value="rfk">RFK Jr. (synthetic AI voice)</option><option value="browser">Browser voice</option></select>
       <p id="setupSummary" aria-live="polite"></p><button id="galleryCreateBtn" type="button">Create room</button>
     </div>
   </section>
@@ -119,7 +119,7 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
 </main>
 
 <script type="module">
-import { mountGallery,modeInfo } from "/shared/mode-gallery.js";
+import { mountGallery,modeInfo,applyMode } from "/shared/mode-gallery.js";
 const $ = (id) => document.getElementById(id);
 let packs=[],selectedPack="all",creating=false;
 const packArt={all:"✦",classic_comedy:"✎",absurdist_humour:"↯",creative_scenarios:"◇",internet_culture:"@",party_social:"★",school_university:"A+",situational_comedy:"?"};
@@ -135,7 +135,7 @@ function renderPacks(){
   updateSetup();
 }
 function updateSetup(){
-  const mode=$("modeSelect").value||"classic",info=modeInfo(mode),pack=packs.find(p=>p.id===selectedPack);
+  const mode=$("modeSelect").value||"classic",info=applyMode(mode),pack=packs.find(p=>p.id===selectedPack);
   $("classicSetup").hidden=mode!=="classic";
   $("packSummary").textContent=pack?pack.name+" · "+pack.active+" prompts":"Prompt themes loading…";
   for(const tile of $("packGallery").children)tile.setAttribute("aria-pressed",String(tile.dataset.pack===selectedPack));

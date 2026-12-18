@@ -16,6 +16,7 @@ from quippy.core.show_modes import CourtGame, RelayGame, NewsGame
 from quippy.core.clock import Clock, MonotonicClock
 from quippy.core.mode import GameMode, ModeRegistry
 from quippy.core.modes_extra import ALL_EXTRA_MODES
+from quippy.core.modes_new import ALL_NEW_MODES
 from quippy.core.modifiers import validate_answer_for_modifiers, validate_modifier_selection
 from quippy.core.types import Phase, PlayerId, Role, RoomCode, SpectatorId
 from quippy.storage.db import QuippyStorage, compute_awards
@@ -28,7 +29,7 @@ def build_default_registry() -> ModeRegistry:
     reg.register(PlayerPromptGame)
     for cls in (CourtGame, RelayGame, NewsGame):
         reg.register(cls)
-    for cls in ALL_EXTRA_MODES:
+    for cls in (*ALL_EXTRA_MODES, *ALL_NEW_MODES):
         reg.register(cls)
     return reg
 

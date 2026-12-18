@@ -186,7 +186,8 @@ header .brandmark { color:#f4e8cb; text-shadow:3px 3px 0 #16121e; }
       <option value="duo">Sidekick &amp; Quipity — co-hosts</option>
       <option value="sidekick">Sidekick — clever &amp; deadpan</option>
       <option value="quipity">Quipity — warm &amp; witty</option>
-      <option value="gamer">Gaming commentator</option>
+      <option value="gamer">Markiplier (synthetic AI voice)</option>
+      <option value="rfk">RFK Jr. (synthetic AI voice)</option>
       <option value="custom">Narrator: My Voice (Custom)</option>
     </select>
     <select id="soundtrackSelect" aria-label="Soundtrack"><option value="classic">Classic soundtrack</option><option value="arcade">Arcade soundtrack</option><option value="late-night">Late-night soundtrack</option></select>
@@ -464,16 +465,17 @@ function render(s, joinUrl) {
     const isReveal=s.phase==="reveal" || (s.noPoints && s.phase==="winner_celebration");
     const imageMarkup = r => r.drawing && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(r.drawing)
       ? `<img class="gallery-drawing" src="${esc(r.drawing)}" alt="Player drawing">` : "";
-    const card = (r,i) => `<article class="relay-story mode-result-card"><header><span>${esc(r.label || (s.mode==="absolute_cinema"?r.text:s.mode==="doodle_duel"?"Artwork "+(i+1):"Entry "+(i+1)))}</span>${isReveal && s.mode!=="certified_liar" && s.mode!=="the_defendant"?`<span>${r.votes||0} vote${r.votes===1?"":"s"}</span>`:""}</header>${imageMarkup(r) || (r.parts?.length ? r.parts.map((part,j)=>`<div class="relay-part"><small>${esc(r.labels?.[j]||"")}</small><p>${esc(part)}</p></div>`).join("") : `<div class="relay-part"><p>${esc(r.text)}</p></div>`)}${isReveal && s.mode!=="absolute_cinema"?`<footer class="relay-part">${esc(r.author||"")}${!s.noPoints&&Number.isFinite(r.points)?` · ${r.points>=0?"+":""}${r.points} pts`:""}</footer>`:""}</article>`;
+    const card = (r,i) => `<article class="relay-story mode-result-card ${isReveal&&r.isTruth?"fact-revealed":""} ${isReveal&&r.isImpostor?"suspect-revealed":""}"><header><span>${esc(r.label || (["absolute_cinema","chain_reaction"].includes(s.mode)?r.text:s.mode==="doodle_duel"?"Artwork "+(i+1):"Entry "+(i+1)))}</span>${isReveal && s.mode!=="certified_liar" && s.mode!=="the_defendant"?`<span>${r.votes||0} vote${r.votes===1?"":"s"}</span>`:""}</header>${imageMarkup(r) || (r.parts?.length ? r.parts.map((part,j)=>`<div class="relay-part"><small>${esc(r.labels?.[j]||"")}</small><p>${esc(part)}</p></div>`).join("") : `<div class="relay-part"><p>${esc(r.text)}</p></div>`)}${isReveal && s.mode!=="absolute_cinema"?`<footer class="relay-part">${esc(r.author||"")}${!s.noPoints&&Number.isFinite(r.points)?` · ${r.points>=0?"+":""}${r.points} pts`:""}</footer>`:""}</article>`;
     const progress=(n,total,label)=>`<div class="answer-progress"><i style="width:${100*n/Math.max(1,total)}%"></i></div><div class="eyebrow">${n} / ${total} ${label}</div>`;
+    const steps=s.stageSteps?.length?`<div class="relay-steps">${s.stageSteps.map((label,i)=>`<span class="relay-step ${i===s.stageIndex?"active":""}">${esc(label)}</span>`).join("")}</div>`:"";
     if(s.phase==="answering"){
-      stage.innerHTML=`<div class="round-splash anim-pop"><div class="pill accent">${esc(mode[0])} · ROUND ${s.roundNum}</div><h1>${esc(s.stageTitle||s.prompt)}</h1><p>${s.stageTitle?esc(s.prompt):"Check your phones!"}</p>${progress(s.answeredCount,s.totalWriters,"LOCKED IN")}</div>`;return;
+      stage.innerHTML=`<div class="round-splash anim-pop"><div class="pill accent">${esc(mode[0])} · ROUND ${s.roundNum}</div><h1>${esc(s.stageTitle||s.prompt)}</h1>${steps}<p>${s.stageTitle?esc(s.prompt):"Check your phones!"}</p>${progress(s.answeredCount,s.totalWriters,"LOCKED IN")}</div>`;return;
     }
     if(s.phase==="voting"||isReveal){
       let entries=isReveal?(s.results||[]):(s.options||[]);
       if(s.mode==="the_defendant"&&!isReveal)entries=s.evidence||[];
       if(s.mode==="certified_liar"&&!isReveal)entries=[];
-      stage.innerHTML=`<div class="matchup-wrap anim-pop"><div class="show-label">${esc(mode[0])} · ${isReveal?"THE REVEAL":"LIVE BALLOT"}</div><h1 class="prompt-title">${esc(isReveal?(s.resultTitle||"Results"):s.voteTitle)}</h1>${isReveal&&s.resultNote?`<p class="card">${esc(s.resultNote)}</p>`:""}${s.mode==="the_defendant"&&!isReveal?`<p>${esc(s.prompt)}</p>`:""}<div class="relay-board mode-result-board">${entries.map(card).join("")}</div>${s.mode==="certified_liar"&&!isReveal?'<div class="truth-choice"><strong>TRUE</strong><strong>FALSE</strong></div><p>Choose safe or bold confidence on your phone.</p>':""}${!isReveal?progress(s.votesSubmitted,s.eligibleVoters,"VOTED"):""}</div>`;return;
+      stage.innerHTML=`<div class="matchup-wrap anim-pop"><div class="show-label">${esc(mode[0])} · ${isReveal?"THE REVEAL":"LIVE BALLOT"}</div><h1 class="prompt-title">${esc(isReveal?(s.resultTitle||"Results"):s.voteTitle)}</h1>${isReveal&&s.resultNote?`<p class="card">${esc(s.resultNote)}</p>`:""}${["the_defendant","bluff_battle"].includes(s.mode)&&!isReveal?`<p>${esc(s.prompt)}</p>`:""}<div class="relay-board mode-result-board">${entries.map(card).join("")}</div>${s.mode==="certified_liar"&&!isReveal?'<div class="truth-choice"><strong>TRUE</strong><strong>FALSE</strong></div><p>Choose safe or bold confidence on your phone.</p>':""}${!isReveal?progress(s.votesSubmitted,s.eligibleVoters,"VOTED"):""}</div>`;return;
     }
     // Competitive modes use the standard standings below.
   }

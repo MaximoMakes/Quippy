@@ -41,8 +41,8 @@ class StaticVoice:
         slot = voice+"_"+STATIC_SLOTS[voice][text]
         values = [self.revision,self.model_version,voice,text,str(provider._speech_temperature()),str(provider._speech_steps()),
                   os.environ.get("QUIPPY_VOICE_CACHE_REVISION","1")]
-        if voice == "custom":
-            path=provider.resolve_voice_prompt_path(self.base_dir)
+        if voice == "custom" or voice in provider.REFERENCE_NARRATORS:
+            path=provider.resolve_voice_prompt_path(self.base_dir) if voice == "custom" else provider.resolve_narrator_reference(voice, self.base_dir)
             if path is not None:
                 try:
                     stat=path.stat()

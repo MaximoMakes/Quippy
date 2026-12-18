@@ -131,7 +131,7 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
 
 <main id="screen-answer" class="screen" hidden>
   <div class="status-line"><span class="pill accent" id="ansTag">ANSWER</span><span id="ansTimer"></span></div>
-  <h2 id="promptText" style="margin:0"></h2>
+  <div class="relay-steps" id="extraSteps" hidden></div><h2 id="promptText" style="margin:0"></h2>
   <textarea id="answerInput" rows="3" maxlength="120" aria-label="Your answer" placeholder="The more ridiculous, the better…"></textarea>
   <div class="status-line">
     <span id="charCount">0 / 120</span>
@@ -162,7 +162,7 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
 </main>
 
 <main id="screen-modeVote" class="screen" hidden>
-  <div class="status-line"><span class="pill mint">PICK FAVORITE</span><span id="modeVoteTimer"></span></div>
+  <div class="status-line"><span class="pill mint" id="modeVoteTag">PICK FAVORITE</span><span id="modeVoteTimer"></span></div>
   <h2 id="modeVotePrompt" style="margin:0"></h2>
   <div id="modeVoteOptions" style="display:flex;flex-direction:column;gap:8px"></div>
 </main>
@@ -391,7 +391,9 @@ function renderState(s) {
     $("sendAnswerBtn").textContent=s.mode==="doodle_duel"?"Submit drawing":s.mode==="absolute_cinema"?"Send to script":s.mode==="court_of_quippy"?"Submit argument":"Lock in";
     $("ansTag").textContent = s.writingRole || (s.finalRound ? "LAST LASH" : `ROUND ${s.roundNum} · PROMPT ${s.promptNumber || 1}/${s.promptTotal || 2}`);
     $("ansTimer").textContent = `${s.secs}s`;
-    $("promptText").textContent = s.prompt || "";
+    $("promptText").textContent = (s.prompt || "").replaceAll(" | ","\n");
+    const steps=$("extraSteps");
+    if(steps){steps.replaceChildren();for(const [index,label] of (s.stageSteps||[]).entries()){const step=document.createElement("span");step.className="relay-step"+(index===s.stageIndex?" active":"");step.textContent=label;steps.append(step);}steps.hidden=!s.stageSteps?.length;}
     const isDoodle = s.mode === "doodle_duel";
     $("doodleWrap").hidden = !isDoodle;
     $("answerInput").hidden = isDoodle;
@@ -472,6 +474,7 @@ function renderState(s) {
     show("modeVote");
     $("modeVoteTimer").textContent = `${s.secs}s`;
     $("modeVotePrompt").textContent = s.prompt || "";
+    $("modeVoteTag").textContent=({bluff_battle:"FIND THE FACT",the_impostor:"NAME A SUSPECT",chain_reaction:"BEST CHAIN",terrible_investments:"INVEST",certified_liar:"TRUE OR FALSE",the_defendant:"JURY VERDICT",absolute_cinema:"AUDIENCE AWARD",doodle_duel:"GALLERY VOTE"})[s.mode]||"PICK FAVORITE";
     const box = $("modeVoteOptions");
     const key=JSON.stringify([s.room,s.mode,s.phaseSerial,s.options,s.evidence]);
     if(modeVoteKey!==key){
@@ -489,7 +492,7 @@ function renderState(s) {
         if(opt.drawing && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(opt.drawing)){
           const img=document.createElement("img");img.src=opt.drawing;img.alt="Submitted drawing";img.style.cssText="display:block;width:100%;max-height:220px;object-fit:contain;background:white;border-radius:8px";btn.append(img);
         }else{
-          btn.textContent=opt.parts?.length ? (s.mode==="absolute_cinema"?opt.text:"") : opt.text;
+          btn.textContent=opt.parts?.length ? (["absolute_cinema","chain_reaction"].includes(s.mode)?opt.text:"") : (opt.label?opt.label+" — ":"")+opt.text;
           if(opt.parts?.length)opt.parts.forEach((part,i)=>{
             const section=document.createElement("div");section.className="relay-part compact";
             const label=document.createElement("small");label.textContent=opt.labels?.[i]||"";

@@ -25,7 +25,7 @@ def create_worker(key: str | None = None):
     async def synthesize(req:Speech,authorization:str=Header(default="")):
         if not hmac.compare_digest(authorization.encode(),("Bearer "+secret).encode()):
             raise HTTPException(401,"Unauthorized")
-        if req.voice not in ("custom","quipity","sidekick","gamer") or not req.text.strip() or len(req.text)>400:
+        if req.voice not in ("custom","quipity","sidekick","gamer","rfk") or not req.text.strip() or len(req.text)>400:
             raise HTTPException(400,"Invalid speech request")
         if lock.locked():
             raise HTTPException(503,"Voice worker busy")

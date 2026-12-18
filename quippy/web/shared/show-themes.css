@@ -56,3 +56,62 @@
 .pack-tile>span:last-child{display:flex;flex-direction:column;gap:4px}.pack-tile small{font-size:.75rem;color:#50445b}.pack-glyph{background:#534363;color:#fff9e9;border-radius:7px;width:40px;min-width:40px;height:40px;display:grid;place-items:center;font-size:1.4rem;font-weight:900}
 #galleryCreateBtn{width:100%;min-height:56px}#setupNarrator{width:100%}#packSummary{font-size:.86rem}#roomReady{font-weight:800;color:var(--mint)}
 @media(max-width:520px){.pack-gallery{grid-template-columns:1fr}.classic-setup{padding:12px}}
+
+/* Distinct show palettes on the menu, host desk, television and controller. */
+[data-game-mode="player_prompts"]{--bg:#183638;--card:#26494b;--card-border:#6fa0a0;--accent:#f0cf8c;--mint:#a9e6cf;--paper:#f7efdb;--ink:#fff8e9}
+[data-game-mode="the_defendant"]{--bg:#30221c;--card:#51382c;--card-border:#a67d57;--accent:#f1c38a;--mint:#e2c9a7;--paper:#f7e7d3;--ink:#fff3df}
+[data-game-mode="terrible_investments"]{--bg:#092a24;--card:#1c463b;--card-border:#548875;--accent:#d1ee86;--mint:#a8e3c2;--paper:#eaf5df;--ink:#f5f8e9}
+[data-game-mode="certified_liar"]{--bg:#25213b;--card:#3a3656;--card-border:#8983a8;--accent:#f7cc92;--mint:#a3e4ec;--paper:#f7efff;--ink:#fff5ff}
+[data-game-mode="absolute_cinema"]{--bg:#17151d;--card:#2b2732;--card-border:#a28c6d;--accent:#ffcf83;--mint:#edc8a8;--paper:#fcf0d9;--ink:#fff3dc}
+[data-game-mode="breaking_news"]{--bg:#362028;--card:#602f3a;--card-border:#a76270;--accent:#ffb6aa;--mint:#ffe2ce;--paper:#fff3e7;--ink:#fff7ec}
+[data-game-mode="doodle_duel"]{--bg:#234b58;--card:#355c6a;--card-border:#80b4be;--accent:#ffd68a;--mint:#bcf0dc;--paper:#fffdf5;--ink:#fbf8f0}
+[data-game-mode="absolute_chaos"]{--bg:#391c46;--card:#543263;--card-border:#a478bd;--accent:#f5ca83;--mint:#e8aff6;--paper:#f8eafa;--ink:#fff4ff}
+[data-game-mode="bluff_battle"]{--bg:#0c233e;--card:#173c56;--card-border:#5b9db0;--accent:#8aeee4;--mint:#b1e6f5;--paper:#e6f5f6;--ink:#f0fbff}
+[data-game-mode="the_impostor"]{--bg:#211c20;--card:#40302d;--card-border:#bb835b;--accent:#ffbb66;--mint:#f4d0a0;--paper:#f8e7d3;--ink:#fff4e5}
+[data-game-mode="chain_reaction"]{--bg:#34192e;--card:#632e4c;--card-border:#b67487;--accent:#ffc58e;--mint:#f7bfd7;--paper:#fff0e7;--ink:#fff2eb}
+[data-game-mode]:not([data-game-mode="classic"]) body::before{display:none}
+[data-game-mode="player_prompts"] body{background:linear-gradient(130deg,#183638,#2d5b60)}
+[data-game-mode="the_defendant"] body{background:repeating-linear-gradient(90deg,#0000 0 42px,#ffffff06 42px 46px),radial-gradient(ellipse at top,#694735,#30221c 70%)}
+[data-game-mode="terrible_investments"] body{background:linear-gradient(#a0ddad13 1px,transparent 1px) 0 0/36px 36px,linear-gradient(90deg,#a0ddad13 1px,transparent 1px) 0 0/36px 36px,#092a24}
+[data-game-mode="certified_liar"] body{background:linear-gradient(120deg,#25213b 0 48%,#35395a 48% 100%)}
+[data-game-mode="absolute_cinema"] body{background:radial-gradient(ellipse at 50% 0,#5c4852,#17151d 65%);}
+[data-game-mode="absolute_cinema"] .relay-story{border-top:10px dashed #1d1a20;border-bottom:10px dashed #1d1a20}
+[data-game-mode="breaking_news"] body{background:linear-gradient(135deg,#361c26 0 45%,#713743 45% 65%,#362028 65%)}
+[data-game-mode="doodle_duel"] body{background:radial-gradient(#bce4dc20 1px,transparent 1px) 0 0/18px 18px,#234b58}
+[data-game-mode="absolute_chaos"] body{background:radial-gradient(ellipse at top right,#814368,#391c46 60%);}
+[data-game-mode="bluff_battle"] body{background:repeating-linear-gradient(0deg,#6cbbc108 0 1px,transparent 1px 5px),radial-gradient(ellipse at top,#1c4968,#0c233e 75%);}
+[data-game-mode="the_impostor"] body{background:repeating-linear-gradient(135deg,#f6a85b08 0 9px,transparent 9px 29px),radial-gradient(ellipse at top,#594035,#211c20 65%)}
+[data-game-mode="chain_reaction"] body{background:repeating-linear-gradient(150deg,#ac577b16 0 18px,transparent 18px 60px),radial-gradient(ellipse at top,#753650,#34192e 65%)}
+[data-game-mode]:not([data-game-mode="classic"]) .round-splash h1{transform:none;text-shadow:none;color:var(--accent);font-size:clamp(2rem,6vw,5rem);letter-spacing:-.045em;overflow-wrap:anywhere}
+[data-game-mode]:not([data-game-mode="classic"]) .prompt-title{color:var(--accent);text-shadow:none}
+[data-game-mode]:not([data-game-mode="classic"]) .screen{background:var(--paper);--ink:#202733;--ink-muted:#4b5665;--card:#eef0e9;--card-border:#a4ada9;--mint:#345c59;--accent:#c5daca;color:#202733;border-radius:8px;border-top:7px solid var(--show-accent,#739a91)}
+[data-game-mode="the_defendant"] .screen{--show-accent:#9d664c}
+[data-game-mode="terrible_investments"] .screen{--show-accent:#4b8d57}
+[data-game-mode="certified_liar"] .screen{--show-accent:#71678c}
+[data-game-mode="absolute_cinema"] .screen{--show-accent:#bd9254}
+[data-game-mode="breaking_news"] .screen{--show-accent:#b84d57}
+[data-game-mode="doodle_duel"] .screen{--show-accent:#e1ad4d}
+[data-game-mode="absolute_chaos"] .screen{--show-accent:#a556aa}
+[data-game-mode="bluff_battle"] .screen{--show-accent:#268b9d}
+[data-game-mode="the_impostor"] .screen{--show-accent:#b46a38}
+[data-game-mode="chain_reaction"] .screen{--show-accent:#b25174}
+[data-game-mode="terrible_investments"] .relay-story>header{background:#205c43}
+[data-game-mode="certified_liar"] .relay-story>header{background:#54456d}
+[data-game-mode="absolute_cinema"] .relay-story>header{background:#3a3040;color:#ffe8ba}
+[data-game-mode="breaking_news"] .relay-story>header{background:#a33545}
+[data-game-mode="doodle_duel"] .relay-story>header{background:#285a68}
+[data-game-mode="bluff_battle"] .relay-story>header{background:#1a4862}
+[data-game-mode="the_impostor"] .relay-story>header{background:#55372f}
+[data-game-mode="chain_reaction"] .relay-story>header{background:#793c57}
+[data-game-mode="chain_reaction"] .relay-part:nth-of-type(odd){background:#f9dfda}
+[data-game-mode="chain_reaction"] .relay-part:last-of-type{background:#f9d5b6}
+.fact-revealed{outline:4px solid #87e5c1;outline-offset:2px}
+.fact-revealed>header{background:#1d6351!important}
+.suspect-revealed{outline:4px solid #ffbb66;outline-offset:2px}
+.suspect-revealed>header{background:#8f402d!important}
+#promptText{white-space:pre-line}
+[data-contrast="high"] .screen{border-color:#000!important}
+
+[data-game-mode][data-contrast="high"] body{background:#000!important}
+[data-game-mode][data-contrast="high"] .screen{background:#fff!important;color:#000!important}
+.relay-steps[hidden]{display:none}

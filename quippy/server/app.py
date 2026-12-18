@@ -293,7 +293,7 @@ def create_app(
     async def create_room(req: CreateRoomReq, request: Request) -> dict[str, Any]:
         if manager.registry.get(req.mode) is None:
             raise HTTPException(status_code=400, detail="Unknown game mode.")
-        if req.narrator not in ("custom", "gamer", "quipity", "sidekick", "duo", "browser"):
+        if req.narrator not in ("custom", "gamer", "rfk", "quipity", "sidekick", "duo", "browser"):
             raise HTTPException(status_code=400, detail="Unknown narrator.")
         if req.mode == "classic" and not content.get_prompts_for_pack(req.pack, req.include_mature):
             raise HTTPException(status_code=400, detail="Choose an available Classic prompt theme.")
@@ -454,7 +454,7 @@ def create_app(
         session = manager.tokens.verify(req.token, room.code) if room else None
         if not session or session.role != Role.PRESENTATION:
             raise HTTPException(status_code=403, detail="Invalid presentation session.")
-        if req.voice not in ("custom", "gamer", "quipity", "sidekick", "duo", "browser"):
+        if req.voice not in ("custom", "gamer", "rfk", "quipity", "sidekick", "duo", "browser"):
             raise HTTPException(status_code=400, detail="Unknown narrator.")
         room.narrator_voice = req.voice
         prev = room.game.state_version
@@ -477,11 +477,13 @@ def create_app(
 
     @app.post("/api/voice/speak")
     async def speak_voice(req: SpeakReq) -> Response:
-        if req.voice not in ("custom", "gamer", "quipity", "sidekick"):
+        if req.voice not in ("custom", "gamer", "rfk", "quipity", "sidekick"):
             raise HTTPException(status_code=400, detail="Unknown server narrator.")
         if not req.text.strip() or len(req.text)>500:
             raise HTTPException(status_code=400, detail="Speech must contain 1–500 characters.")
         status = "direct"
+        if req.voice in ("gamer", "rfk") and not req.room:
+            raise HTTPException(status_code=403, detail="A game narration session is required.")
         if req.room:
             room = manager.get_room(req.room)
             session = manager.tokens.verify(req.token, room.code) if room else None
