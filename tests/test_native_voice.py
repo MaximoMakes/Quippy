@@ -32,3 +32,28 @@ class NativeVoice(unittest.TestCase):
                 self.assertEqual(url,native_voice._reference_url(path))
                 with urllib.request.urlopen(url,timeout=2) as response:
                     self.assertEqual(response.read(),b"sample")
+
+    def test_incomplete_clips_retry_and_fail_closed(self):
+        short=provider._pcm_to_wav_bytes([.2,-.2]*2400)
+        long=provider._pcm_to_wav_bytes([.2,-.2]*48000)
+        text="This sentence has enough words that a tiny clip cannot possibly be complete."
+        self.assertFalse(provider._native_clip_ok(short,text))
+        self.assertTrue(provider._native_clip_ok(long,text))
+        with patch.object(native_voice,"synthesize",side_effect=[(short,"audio/wav"),(long,"audio/wav")]) as synth:
+            self.assertEqual(provider._native_speech(text,"marius"),(long,"audio/wav"))
+            self.assertEqual(synth.call_count,2)
+        with patch.object(native_voice,"synthesize",return_value=(short,"audio/wav")) as synth:
+            self.assertIsNone(provider._native_speech(text,"marius"))
+            self.assertEqual(synth.call_count,2)
+        truncated=long[:-100]
+        self.assertIsNone(native_voice._repair_streamed_wav(truncated))
+
+    def test_chunking_preserves_words_and_joins_pcm(self):
+        text=" ".join(["Some words, and some more words."]*9)
+        chunks=provider._native_chunks(text)
+        self.assertEqual(" ".join(chunks),text)
+        self.assertTrue(all(len(chunk)<=116 for chunk in chunks))
+        clip=provider._pcm_to_wav_bytes([.2,-.2]*12000)
+        result=provider._join_native_clips([clip,clip])
+        with wave.open(io.BytesIO(result),"rb") as source:
+            self.assertEqual(source.getnframes(),48000+3360)

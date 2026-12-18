@@ -388,7 +388,7 @@ export class QuippyAudio {
         if (this.ctx.state === "suspended") await this.ctx.resume().catch(() => {});
         const decoded = await this.ctx.decodeAudioData(buf.slice(0));
         if (token !== this._speechSeqToken) return false;
-        await new Promise((resolve) => {
+        const finished = await new Promise((resolve) => {
           if (this._activeSourceNode) {
             try { this._activeSourceNode.stop(); } catch {}
           }
@@ -398,24 +398,29 @@ export class QuippyAudio {
           this._activeSourceNode = src;
           this._setDucked(true);
           let settled = false;
-          const done = () => {
+          const done = (ok = true) => {
             if (settled) return;
             settled = true;
             clearTimeout(guard);
+            src.onended = null;
+            try { src.disconnect(); } catch {}
             if (this._activePlaybackDone === done) this._activePlaybackDone = null;
             if (this._activeSourceNode === src) this._activeSourceNode = null;
             this._setDucked(false);
-            resolve();
+            resolve(ok);
           };
-          const guard = setTimeout(done, Math.ceil((decoded.duration || 10) * 1000) + 1500);
+          // Natural end drives playback; a watchdog is a failure, not success.
+          const guard = setTimeout(() => { try { src.stop(); } catch {} done(false); },
+            Math.ceil((decoded.duration || 10) * 1000) + 15000);
           this._activePlaybackDone = done;
-          src.onended = done;
-          src.start(0);
+          src.onended = () => done(true);
+          try { src.start(0); } catch { done(false); }
         });
-        if (token === this._speechSeqToken) {
+        if (finished && token === this._speechSeqToken) {
           try { this.onClip(buf, res.headers.get("content-type") || "audio/wav"); } catch {}
+          return true;
         }
-        return token === this._speechSeqToken;
+        return false;
       } catch {}
     }
 
@@ -486,7 +491,7 @@ export class QuippyAudio {
             window.speechSynthesis.cancel();
           }
           setTimeout(() => {
-            if (settled || !this.enabled || this.muted) {
+            if (settled || !this.enabled || this.muted || token !== this._speechSeqToken) {
               done();
               return;
             }
@@ -685,10 +690,14 @@ export class QuippyAudio {
   async testVoice() {
     this.enable();
     this.cancelSpeech();
-    await this.playNarratorCue("lobby");
-    await this.speakText("Question: What is your dog thinking about?");
-    await this.speakText("Option A: Three raccoons in a trench coat.");
-    await this.speakText("Option B: A suspiciously sophisticated refrigerator.");
+    const token = this._speechSeqToken;
+    await this.playNarratorCue("lobby", "", token);
+    for (const line of ["Question: What is your dog thinking about?",
+      "Option A: Three raccoons in a trench coat.",
+      "Option B: A suspiciously sophisticated refrigerator."]) {
+      if (token !== this._speechSeqToken) return;
+      await this.speakText(line, token);
+    }
   }
 
   playTone(freq = 520, dur = 0.12, type = "sine", vol = 0.2) {

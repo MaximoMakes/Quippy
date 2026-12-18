@@ -5,6 +5,7 @@ import atexit
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
+import http.client
 import io
 import platform
 import tarfile
@@ -217,6 +218,11 @@ def _repair_streamed_wav(raw):
     if len(raw) <= 44 or not raw.startswith(b"RIFF") or raw[8:12] != b"WAVE" or raw[36:40] != b"data":
         return None
     data = raw[44:]
+    declared = struct.unpack_from("<I", raw, 40)[0]
+    # A finite-size WAV must not be repaired into a seemingly complete file.
+    # Only the upstream's unseekable streaming sentinel may differ.
+    if declared not in (len(data), 2000000000):
+        return None
     if len(data) % 2 or len(data) > 6 * 1024 * 1024:
         return None
     return raw[:4] + struct.pack("<I", len(raw) - 8) + raw[8:40] + struct.pack("<I", len(data)) + data
@@ -233,7 +239,7 @@ def synthesize(text, speaker):
             with urllib.request.urlopen(_make_request(text, speaker), timeout=75) as response:
                 wav = _repair_streamed_wav(response.read(6 * 1024 * 1024 + 45))
             return (wav, "audio/wav") if wav else None
-        except (OSError, ValueError, EOFError):
+        except (OSError, ValueError, EOFError, http.client.HTTPException):
             _LOG.warning("Native speech request failed")
             if _PROC is not None and _PROC.poll() is not None:
                 _stop()

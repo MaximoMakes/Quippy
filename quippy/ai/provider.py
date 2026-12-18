@@ -288,6 +288,118 @@ def _plausible_speech(wav: bytes, text: str) -> bool:
         return False
 
 
+def _native_clip_ok(wav: bytes, text: str) -> bool:
+    """Reject likely early EOS, truncated PCM and effectively silent speech."""
+    if not _plausible_speech(wav, text):
+        return False
+    try:
+        with wave.open(io.BytesIO(wav), "rb") as source:
+            if source.getnchannels() != 1 or source.getsampwidth() != 2:
+                return False
+            frames, rate = source.getnframes(), source.getframerate()
+            pcm = array.array("h", source.readframes(frames))
+        if len(pcm) != frames:
+            return False
+        # Very fast speech can be valid; use a deliberately conservative floor.
+        words = len(re.findall(r"\b[\w']+\b", text))
+        minimum = max(.16, (words-1)*.105, len(text)*.017)
+        if frames / rate < minimum:
+            return False
+        # Silence padding cannot make a truncated line pass the duration test.
+        window = max(1, rate // 20)
+        active = sum(1 for i in range(0, len(pcm), window)
+                     if max(abs(x) for x in pcm[i:i+window]) >= 180)
+        return active * .05 >= max(.10, minimum * .45)
+    except (wave.Error, EOFError, ValueError, ZeroDivisionError):
+        return False
+
+
+def _native_chunks(text: str, limit: int = 115) -> list[str]:
+    """Split at sentence/punctuation boundaries, never within a word."""
+    chunks = []
+    rest = text.strip()
+    while len(rest) > limit:
+        prefix = rest[:limit+1]
+        boundaries = list(re.finditer(r"[.!?;,:](?:\s+|$)", prefix))
+        end = boundaries[-1].end() if boundaries and boundaries[-1].end() >= limit//3 else prefix.rfind(" ")
+        if end < 1:
+            end = rest.find(" ", limit)
+            if end < 1:
+                break
+        chunks.append(rest[:end].strip())
+        rest = rest[end:].strip()
+    if rest:
+        chunks.append(rest)
+    return chunks
+
+
+def _join_native_clips(clips: list[bytes]) -> bytes:
+    if len(clips) == 1:
+        return clips[0]
+    output = io.BytesIO()
+    with wave.open(output, "wb") as target:
+        rate = None
+        for i, clip in enumerate(clips):
+            with wave.open(io.BytesIO(clip), "rb") as source:
+                if rate is None:
+                    rate = source.getframerate()
+                    target.setnchannels(1)
+                    target.setsampwidth(2)
+                    target.setframerate(rate)
+                if source.getframerate() != rate or source.getsampwidth() != 2 or source.getnchannels() != 1:
+                    raise ValueError("Incompatible speech clip")
+                if i:
+                    target.writeframes(b"\0\0" * int(rate * .14))
+                target.writeframes(source.readframes(source.getnframes()))
+    return output.getvalue()
+
+
+def _native_speech(text, speaker):
+    from . import native_voice
+    clips = []
+    for chunk in _native_chunks(text):
+        # Retry only abnormal generations. Avoid endless synthesis on a small CPU.
+        audio = native_voice.synthesize(chunk, speaker)
+        if audio and _native_clip_ok(audio[0], chunk):
+            clips.append(audio[0])
+            continue
+        _LOG.warning("Native narrator clip was incomplete or invalid; retrying once")
+        audio = native_voice.synthesize(chunk, speaker)
+        if not audio or not _native_clip_ok(audio[0], chunk):
+            return None
+        clips.append(audio[0])
+    try:
+        return (_join_native_clips(clips), "audio/wav") if clips else None
+    except (wave.Error, ValueError, EOFError):
+        return None
+
+
+def _shape_reference_voice(wav_bytes: bytes, voice: str) -> bytes:
+    """Gentle articulation polish, not fabricated disfluencies or vocal damage."""
+    if voice != "rfk":
+        return wav_bytes
+    try:
+        with wave.open(io.BytesIO(wav_bytes), "rb") as source:
+            rate = source.getframerate()
+        result = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+             "-threads", "1", "-filter_threads", "1", "-i", "pipe:0",
+             "-af", "atempo=0.90,equalizer=f=1800:t=q:w=0.9:g=1.5,alimiter=limit=0.94:level=0",
+             "-f", "s16le", "-ac", "1", "-ar", str(rate), "pipe:1"],
+            input=wav_bytes, capture_output=True, timeout=8, check=True)
+        if not result.stdout or len(result.stdout)%2:
+            return wav_bytes
+        out = io.BytesIO()
+        with wave.open(out, "wb") as target:
+            target.setnchannels(1)
+            target.setsampwidth(2)
+            target.setframerate(rate)
+            target.writeframes(result.stdout)
+        return out.getvalue()
+    except (OSError, subprocess.SubprocessError, wave.Error):
+        return wav_bytes
+
+
 def synthesize_pocket_tts(
     text: str,
     voice_state_path: Path | None = None,
@@ -421,9 +533,9 @@ def synthesize_speech(
         speaker = ((resolve_reference_voice_path(base_dir) or resolve_voice_prompt_path(base_dir)) if voice == "custom" else
                    NARRATOR_PRESETS.get(voice) or resolve_narrator_reference(voice, base_dir))
         clean = prepare_spoken_text(text.strip()[:500])
-        audio = native_voice.synthesize(clean, speaker) if clean else None
-        if audio and _plausible_speech(audio[0], clean):
-            return (_shape_quipity(audio[0]), audio[1]) if voice == "quipity" else audio
+        audio = _native_speech(clean, speaker) if clean and speaker else None
+        if audio:
+            return (_shape_quipity(audio[0]), audio[1]) if voice == "quipity" else (_shape_reference_voice(audio[0], voice), audio[1])
         # Never silently load PyTorch inside a constrained native deployment.
         return synthesize_voice_tts(text, config=config) if voice == "custom" else None
     pocket = synthesize_pocket_tts(text, base_dir=base_dir, voice=voice)
