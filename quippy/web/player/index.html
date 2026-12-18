@@ -200,6 +200,7 @@ let maxFinalPicks = 1;
 let finalBallotKey = "";
 let promptDraftKey = "";
 let promptRequest = null;
+let answerRequest = null, answerKey = "", voteRequest = null, modeVoteKey = "";
 
 function show(name) {
   for (const el of document.querySelectorAll("main.screen")) {
@@ -212,7 +213,7 @@ function haptic(ms = 20) {
 }
 
 function draftKey(s) {
-  return `quippy_draft_${s.room}_${s.roundNum}_${(s.prompt || "").slice(0, 32)}`;
+  return `quippy_draft_${s.room}_${s.roundNum}_${s.assignment || s.phaseSerial || ""}_${s.prompt || ""}`;
 }
 
 // Profile picture resize + square center-crop helper
@@ -252,9 +253,10 @@ ctx.lineWidth = 4;
 ctx.lineCap = "round";
 ctx.strokeStyle = "#1d1240";
 let drawing = false;
-canvas.addEventListener("pointerdown", (e) => { drawing = true; ctx.beginPath(); ctx.moveTo(e.offsetX, e.offsetY); });
-canvas.addEventListener("pointermove", (e) => { if (drawing) { ctx.lineTo(e.offsetX, e.offsetY); ctx.stroke(); } });
-window.addEventListener("pointerup", () => { drawing = false; });
+const point = e => { const r=canvas.getBoundingClientRect(); return [(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height]; };
+canvas.addEventListener("pointerdown", e => { drawing=true; canvas.setPointerCapture(e.pointerId); ctx.beginPath(); const [x,y]=point(e); ctx.moveTo(x,y); ctx.lineTo(x+.01,y+.01); ctx.stroke(); });
+canvas.addEventListener("pointermove", e => { if(drawing){ctx.lineTo(...point(e));ctx.stroke();} });
+for(const evt of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(evt,()=>{drawing=false;});
 $("clearDoodleBtn").onclick = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
 
 const params = new URLSearchParams(location.search);
@@ -281,8 +283,9 @@ function connectSocket(roomCode, token) {
     onStatus: (st) => {
       $("connPill").textContent = st;
       if (st !== "connected") {
-        promptRequest = null;
-        $("sendPromptBtn").disabled = false;
+        promptRequest = answerRequest = voteRequest = null;
+        $("sendPromptBtn").disabled = $("sendAnswerBtn").disabled = false;
+        modeVoteKey="";
       }
     },
     onState: (s) => renderState(s),
@@ -293,6 +296,19 @@ function connectSocket(roomCode, token) {
         if (ack.ok) {
           $("writePromptInput").value = "";
         }
+      }
+      if (ack.req_id === answerRequest) {
+        if (ack.ok) {
+          if(curState?.screen==="answer")localStorage.removeItem(draftKey(curState));
+          $("answerInput").value="";
+        } else {
+          answerRequest=null;
+          $("sendAnswerBtn").disabled=false;
+        }
+      }
+      if (ack.req_id === voteRequest && !ack.ok) {
+        voteRequest=null;
+        for(const btn of $("modeVoteOptions").querySelectorAll("button"))btn.disabled=false;
       }
       if (!ack.ok && ack.error) {
         $("errBox").textContent = ack.error;
@@ -365,6 +381,14 @@ function renderState(s) {
   }
   if (s.screen === "answer") {
     show("answer");
+    const key=JSON.stringify([s.room,s.mode,s.phaseSerial,s.assignment||s.prompt]);
+    if(answerKey!==key){
+      answerKey=key;answerRequest=null;$("sendAnswerBtn").disabled=false;
+      $("answerInput").value=localStorage.getItem(draftKey(s))||"";
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      $("draftStatus").textContent="";
+    }
+    $("sendAnswerBtn").textContent=s.mode==="doodle_duel"?"Submit drawing":s.mode==="absolute_cinema"?"Send to script":s.mode==="court_of_quippy"?"Submit argument":"Lock in";
     $("ansTag").textContent = s.writingRole || (s.finalRound ? "LAST LASH" : `ROUND ${s.roundNum} · PROMPT ${s.promptNumber || 1}/${s.promptTotal || 2}`);
     $("ansTimer").textContent = `${s.secs}s`;
     $("promptText").textContent = s.prompt || "";
@@ -373,9 +397,7 @@ function renderState(s) {
     $("answerInput").hidden = isDoodle;
     const maxLen = s.maxAnswerLength || 120;
     $("answerInput").maxLength = maxLen;
-    const saved = localStorage.getItem(draftKey(s));
-    if (saved && !$("answerInput").value) $("answerInput").value = saved;
-    $("charCount").textContent = `${$("answerInput").value.length} / ${maxLen}`;
+    $("charCount").textContent = isDoodle?"":`${$("answerInput").value.length} / ${maxLen}`;
     return;
   }
   if (s.screen === "vote") {
@@ -392,20 +414,20 @@ function renderState(s) {
     $("finalVoteTitle").textContent = s.ballotTitle || "FINAL VOTE";
     $("finalPrompt").textContent = s.prompt || "";
     maxFinalPicks = s.maxPicks || 1;
-    const key = JSON.stringify([s.room, s.roundNum, s.n, s.options]);
+    const key = JSON.stringify([s.room, s.mode, s.roundNum, s.n, s.options]);
     if (key !== finalBallotKey) {
       finalBallotKey = key;
       selectedFinal = [];
     }
     const box = $("finalOptions");
     const refreshBallot = () => {
-      $("finalCredits").textContent = `${maxFinalPicks - selectedFinal.length} of ${maxFinalPicks} votes left · stack or spread your votes`;
+      $("finalCredits").textContent = maxFinalPicks===1 ? (selectedFinal.length?"Selection ready. Submit your vote.":"Choose exactly one.") : `${maxFinalPicks - selectedFinal.length} of ${maxFinalPicks} votes left · stack or spread your votes`;
       $("finalSubmitBtn").disabled = selectedFinal.length === 0;
       for (const row of box.children) {
         const count = selectedFinal.filter(idx => idx === Number(row.dataset.idx)).length;
         row.querySelector(".credit-count").textContent = count;
         row.querySelector(".minus-credit").disabled = count === 0;
-        row.querySelector(".plus-credit").disabled = selectedFinal.length >= maxFinalPicks;
+        row.querySelector(".plus-credit").disabled = maxFinalPicks!==1 && selectedFinal.length >= maxFinalPicks;
         row.classList.toggle("picked", count > 0);
       }
     };
@@ -435,7 +457,8 @@ function renderState(s) {
         plus.type = "button"; plus.className = "plus-credit"; plus.textContent = "+";
         plus.setAttribute("aria-label", "Add vote");
         plus.onclick = () => {
-          if (selectedFinal.length < maxFinalPicks) { selectedFinal.push(opt.idx); haptic(); }
+          if(maxFinalPicks===1){selectedFinal=[opt.idx];haptic();}
+          else if (selectedFinal.length < maxFinalPicks) { selectedFinal.push(opt.idx); haptic(); }
           refreshBallot();
         };
         row.append(label, minus, count, plus);
@@ -450,14 +473,33 @@ function renderState(s) {
     $("modeVoteTimer").textContent = `${s.secs}s`;
     $("modeVotePrompt").textContent = s.prompt || "";
     const box = $("modeVoteOptions");
-    box.innerHTML = "";
-    for (const opt of s.options || []) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "choice-btn";
-      btn.textContent = opt.text;
-      btn.onclick = () => { haptic(); sock.send("vote", { target: opt.id }); };
-      box.appendChild(btn);
+    const key=JSON.stringify([s.room,s.mode,s.phaseSerial,s.options,s.evidence]);
+    if(modeVoteKey!==key){
+      modeVoteKey=key;voteRequest=null;box.replaceChildren();
+      for(const ev of s.evidence||[]){
+        const card=document.createElement("article");card.className="card";
+        const label=document.createElement("small");label.textContent=ev.label;
+        const line=document.createElement("p");line.textContent=ev.text;
+        card.append(label,line);box.append(card);
+      }
+      for (const opt of s.options || []) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "choice-btn";
+        if(opt.drawing && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(opt.drawing)){
+          const img=document.createElement("img");img.src=opt.drawing;img.alt="Submitted drawing";img.style.cssText="display:block;width:100%;max-height:220px;object-fit:contain;background:white;border-radius:8px";btn.append(img);
+        }else{
+          btn.textContent=opt.text;
+          if(opt.parts?.length)opt.parts.forEach((part,i)=>{
+            const section=document.createElement("div");section.className="relay-part compact";
+            const label=document.createElement("small");label.textContent=opt.labels?.[i]||"";
+            const line=document.createElement("p");line.textContent=part;
+            section.append(label,line);btn.append(section);
+          });
+        }
+        btn.onclick=()=>{if(voteRequest)return;haptic();voteRequest=sock.send("vote",{target:opt.id,serial:s.phaseSerial});if(voteRequest)for(const b of box.querySelectorAll("button"))b.disabled=true;};
+        box.appendChild(btn);
+      }
     }
     return;
   }
@@ -519,17 +561,14 @@ $("answerInput").oninput = () => {
 };
 
 $("sendAnswerBtn").onclick = () => {
-  if (!sock || !curState) return;
+  if (!sock || curState?.screen!=="answer" || answerRequest) return;
   haptic();
   $("draftStatus").textContent = "Pending...";
-  if (curState.mode === "doodle_duel") {
-    sock.send("answer", { drawing: canvas.toDataURL("image/png") });
-  } else {
-    const text = $("answerInput").value;
-    sock.send("answer", { text, prompt: curState.prompt || "" });
-    localStorage.removeItem(draftKey(curState));
-    $("answerInput").value = "";
-  }
+  const payload={serial:curState.phaseSerial, assignment:curState.assignment, prompt:curState.prompt||""};
+  if(curState.mode==="doodle_duel")payload.drawing=canvas.toDataURL("image/png");
+  else {payload.text=$("answerInput").value.trim();if(!payload.text){$("draftStatus").textContent="Write an answer first";return;}}
+  answerRequest=sock.send("answer",payload);
+  $("sendAnswerBtn").disabled=Boolean(answerRequest);
 };
 
 $("voteA").onclick = () => { haptic(); sock && sock.send("vote", { pick: "A", n: curState?.n ?? -1 }); };

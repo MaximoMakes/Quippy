@@ -24,7 +24,7 @@ def readable(text: str) -> bool:
 
 def round_scope(room) -> tuple:
     game = room.game
-    return (str(room.code), id(game), game.round_num, id(game.matchups), id(game.final_entries))
+    return (str(room.code), id(game), game.round_num, id(getattr(game,"matchups",None)), id(getattr(game,"final_entries",None)))
 
 
 def cue_scope(room, voice: str) -> tuple:
@@ -38,6 +38,9 @@ def reusable_scope(scope: tuple) -> bool:
 def future_lines(game, duo_speaker: str | None = None) -> list[str]:
     """Only accepted answers, in the exact order and wording used by the TV."""
     phase = game.phase.value
+    if hasattr(game, "_narration_lines"):
+        sequence=game._narration_lines() or []
+        return list(dict.fromkeys(speech_text(line) for i,line in enumerate(sequence) if line and (not duo_speaker or duo_speaker==("sidekick" if i%2==0 else "quipity"))))
     if phase == "prompt_writing":
         # Prepare submitted questions privately, before the assignments are made.
         # The round scope stays stable when the selected matchups are populated.

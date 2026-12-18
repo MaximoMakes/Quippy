@@ -467,8 +467,9 @@ export class QuippyAudio {
   async _speakBrowser(line) {
     if (!this.enabled || this.muted || !("speechSynthesis" in window)) return;
     const chunks = chunkTextForSpeech(line, 180);
+    const token=this._speechSeqToken;
     for (const chunk of chunks) {
-      if (!this.enabled || this.muted) return;
+      if (!this.enabled || this.muted || token!==this._speechSeqToken) return;
       await new Promise((resolve) => {
         let settled = false;
         let guard = null;
@@ -608,7 +609,7 @@ export class QuippyAudio {
 
     const voice = this._serverVoice();
     const p = (async () => {
-      if (voice === "custom") {
+      if (voice === "custom" && cue !== "answering") {
         try {
           const res = await fetch(`/api/voice/cues/${encodeURIComponent(cue)}?t=${Date.now()}`, { cache: "no-store" });
           if (token !== this._speechSeqToken) return;
@@ -653,11 +654,11 @@ export class QuippyAudio {
     await this._cuePromise;
   }
 
-  async narratePhase(phase, lines, landslide = false, reaction = "") {
+  async narratePhase(phase, lines, landslide = false, reaction = "", modeCue = true) {
     this.cancelSpeech();
     const token = this._speechSeqToken;
     const cue = landslide && (phase === "reveal" || phase === "final_reveal") ? "landslide" : PHASE_TO_CUE[phase];
-    if (cue) await this.playNarratorCue(cue, "", token);
+    if (cue && modeCue) await this.playNarratorCue(cue, "", token);
     for (const [i,line] of lines.entries()) {
       if (token !== this._speechSeqToken || !this.enabled || this.muted || !this.readAnswersEnabled) return;
       await this.speakText(line, token, this.personality === "duo" && i % 2 === 1 ? "quipity" : null);

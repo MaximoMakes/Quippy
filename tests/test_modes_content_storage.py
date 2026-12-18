@@ -29,32 +29,29 @@ class TestModesContentStorage(unittest.TestCase):
 
             res = game.handle_host_command(p1.id, "start", {})
             self.assertTrue(res.ok, f"{mode_cls.mode_id}: {res.error}")
-            self.assertEqual(game.get_phase(), Phase.ANSWERING)
-
-            for r in range(2):
-                for pl in (p1, p2, p3):
-                    payload = (
-                        {"drawing": "data:image/png;base64,AAA"}
-                        if isinstance(game, DoodleDuelGame)
-                        else {"text": f"{pl.name} line {r}"}
-                    )
-                    self.assertTrue(game.handle_player_command(pl.id, "answer", payload).ok)
+            for r in range(game.total_rounds):
+                while game.get_phase()==Phase.ANSWERING:
+                    for pl in (p1,p2,p3):
+                        if game.project_for_player(pl.id)["screen"]!="answer":
+                            continue
+                        payload=({"drawing":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+cGOcAAAAASUVORK5CYII="}
+                                 if isinstance(game,DoodleDuelGame) else {"text":f"{pl.name} stage {game.stage}"})
+                        payload["serial"]=game.phase_serial
+                        self.assertTrue(game.handle_player_command(pl.id,"answer",payload).ok, mode_cls.mode_id)
+                    game.tick()
+                self.assertEqual(game.get_phase(),Phase.VOTING,mode_cls.mode_id)
+                for pl in (p1,p2,p3):
+                    proj=game.project_for_player(pl.id)
+                    if proj["screen"]=="modeVote":
+                        self.assertTrue(game.handle_player_command(pl.id,"vote",{"target":proj["options"][0]["id"],"serial":game.phase_serial}).ok)
                 game.tick()
-                self.assertEqual(game.get_phase(), Phase.VOTING)
-
-                for pl in (p1, p2, p3):
-                    proj = game.project_for_player(pl.id)
-                    target = proj["options"][0]["id"]
-                    self.assertTrue(game.handle_player_command(pl.id, "vote", {"target": target}).ok)
-                game.tick()
-                self.assertEqual(game.get_phase(), Phase.REVEAL)
+                self.assertEqual(game.get_phase(),Phase.REVEAL,mode_cls.mode_id)
                 clock.advance(8_000)
                 game.tick()
-                if r == 0:
-                    self.assertEqual(game.get_phase(), Phase.SCOREBOARD)
-                    game.handle_host_command(p1.id, "next_round", {})
-
-            self.assertEqual(game.get_phase(), Phase.WINNER_CELEBRATION)
+                if r+1<game.total_rounds:
+                    self.assertEqual(game.get_phase(),Phase.SCOREBOARD)
+                    self.assertTrue(game.handle_host_command(p1.id,"next_round",{}).ok)
+            self.assertEqual(game.get_phase(),Phase.WINNER_CELEBRATION)
 
     def test_content_packs_2000_unique_and_safe_mod_zip(self) -> None:
         packs_dir = Path(__file__).resolve().parent.parent / "quippy" / "packs"

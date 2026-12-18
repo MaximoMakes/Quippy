@@ -114,14 +114,17 @@ class RoomManager:
 
         # Preserve existing players
         old_players = list(getattr(room.game, "players", {}).values())
+        if len(old_players)>cls.max_players:
+            return False, f"This mode supports at most {cls.max_players} players."
         prompts = self.content.get_prompts_for_pack(room.active_pack, include_mature=room.include_mature)
         if issubclass(cls, ClassicGame):
             new_game: GameMode = cls(code, prompts=prompts, clock=self.clock)
-            if isinstance(room.game, ClassicGame):
-                new_game.set_narration_enabled(room.game.narration_enabled)
+
         else:
             new_game = cls(code, clock=self.clock)  # type: ignore[call-arg]
 
+        new_game.phase_serial = room.game.phase_serial + 1
+        new_game.set_narration_enabled(room.game.narration_enabled)
         for p in old_players:
             np, _ = new_game.add_player(p.name, player_id=p.id)  # type: ignore[attr-defined]
             if np:
@@ -276,7 +279,7 @@ class RoomManager:
 
     async def broadcast_room(self, room: RoomSession) -> None:
         # Check if game just finished to record persistence
-        if room.game.get_phase() == Phase.WINNER_CELEBRATION and not room.recorded_finish:
+        if room.game.get_phase() == Phase.WINNER_CELEBRATION and not room.recorded_finish and not getattr(room.game,"no_points",False):
             room.recorded_finish = True
             players = getattr(room.game, "players", {})
             standings = [

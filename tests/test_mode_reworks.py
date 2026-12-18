@@ -1,0 +1,115 @@
+import unittest
+from quippy.core.clock import FakeClock
+from quippy.core.types import Phase, RoomCode
+from quippy.core.show_modes import CourtGame,RelayGame
+from quippy.core.modes_extra import DoodleDuelGame,TheDefendantGame,TerribleInvestmentsGame,CertifiedLiarGame,AbsoluteCinemaGame
+
+PNG="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+cGOcAAAAASUVORK5CYII="
+
+class ModeRegression(unittest.TestCase):
+    def setup(self,cls,n=4):
+        g=cls(RoomCode("TEST"),clock=FakeClock(),seed=8)
+        players=[g.add_player(f"Player {i}")[0] for i in range(n)]
+        self.assertTrue(g.handle_host_command("__host__","start",{}).ok)
+        return g,players
+    def answer(self,g,players,text="A good contribution"):
+        for p in players:
+            state=g.project_for_player(p.id)
+            if state["screen"]=="answer":
+                self.assertTrue(g.handle_player_command(p.id,"answer",{"serial":state["phaseSerial"],"text":text}).ok)
+        g.tick()
+    def test_court_authoritative_assignment_and_progress_even_with_audio(self):
+        g,players=self.setup(CourtGame)
+        g.set_narration_enabled(True)
+        g.handle_host_command("__host__","skip_phase",{})
+        self.assertFalse(g.narration_until_ms)
+        for p in players:
+            first=g.project_for_player(p.id)
+            payload={"serial":first["phaseSerial"],"assignment":first["assignment"],"prompt":first["prompt"],"text":"I object!"}
+            self.assertTrue(g.handle_player_command(p.id,"answer",payload).ok)
+            self.assertFalse(g.handle_player_command(p.id,"answer",payload).ok)
+            second=g.project_for_player(p.id)
+            self.assertNotEqual(first["assignment"],second["assignment"])
+            self.assertTrue(g.handle_player_command(p.id,"answer",{"serial":second["phaseSerial"],"assignment":second["assignment"],"prompt":second["prompt"],"text":"Overruled!"}).ok)
+        self.assertEqual(g.phase,Phase.VOTING)
+    def test_context_collapse_one_credit(self):
+        g,players=self.setup(RelayGame)
+        for i in range(3):
+            for p in players:
+                self.assertTrue(g.handle_player_command(p.id,"write_prompt",{"serial":g.phase_serial,"text":f"stage {i} by {p.name}"}).ok)
+            g.tick()
+        p=players[0];state=g.project_for_player(p.id);idx=state["options"][0]["idx"]
+        self.assertEqual(state["maxPicks"],1)
+        self.assertFalse(g.handle_player_command(p.id,"final_vote",{"picks":[idx,idx],"n":state["n"]}).ok)
+        self.assertTrue(g.handle_player_command(p.id,"final_vote",{"picks":[idx],"n":state["n"]}).ok)
+        self.assertFalse(g.handle_player_command(p.id,"final_vote",{"picks":[idx],"n":state["n"]}).ok)
+        self.assertEqual(len(g.final_entries[idx].votes),1)
+    def test_draw_projects_images_not_metadata(self):
+        g,players=self.setup(DoodleDuelGame)
+        self.assertFalse(g.handle_player_command(players[0].id,"answer",{"drawing":"data:text/html,<script>"}).ok)
+        for p in players:
+            self.assertTrue(g.handle_player_command(p.id,"answer",{"drawing":PNG,"serial":g.phase_serial}).ok)
+        g.tick()
+        tv=g.project_for_presentation();phone=g.project_for_player(players[0].id)
+        self.assertTrue(all(o["drawing"]==PNG and o["text"]=="Drawing" for o in tv["options"]+phone["options"]))
+        for p in players:
+            g.handle_player_command(p.id,"vote",{"target":g.project_for_player(p.id)["options"][0]["id"]})
+        g.tick()
+        self.assertTrue(all(r["drawing"]==PNG for r in g.project_for_presentation()["results"]))
+    def test_trial_jury_and_voice_hold(self):
+        g,players=self.setup(TheDefendantGame)
+        g.set_narration_enabled(True)
+        self.answer(g,players)
+        self.assertEqual(g.phase,Phase.VOTING)
+        self.assertTrue(g.narration_until_ms)
+        self.assertFalse(g.handle_player_command(g.defendant,"vote",{"target":"guilty"}).ok)
+        self.assertEqual(len(g.project_for_presentation()["evidence"]),4)
+        for p in players:
+            if p.id!=g.defendant:self.assertTrue(g.handle_player_command(p.id,"vote",{"target":"guilty"}).ok)
+        g.tick()
+        self.assertEqual(g.phase,Phase.VOTING)
+        self.assertTrue(g.complete_narration(g.phase_serial,grace=False))
+        g.tick()
+        self.assertEqual(g.phase,Phase.REVEAL)
+        self.assertEqual(g.result_title,"GUILTY!")
+        self.assertTrue(g.project_for_presentation()["narrationLines"])
+        self.assertTrue(g.narration_until_ms)
+    def test_bad_ideas_three_distinct_stages(self):
+        g,players=self.setup(TerribleInvestmentsGame)
+        old=g.phase_serial
+        self.answer(g,players,"pitch")
+        self.assertEqual(g.stage,1)
+        self.assertFalse(g.handle_player_command(players[0].id,"answer",{"serial":old,"text":"late"}).ok)
+        self.answer(g,players,"sabotage")
+        self.assertEqual(g.stage,2)
+        self.assertIn("sabotage",g.project_for_player(players[0].id)["prompt"])
+        self.answer(g,players,"rescue")
+        self.assertEqual(g.phase,Phase.VOTING)
+        self.assertEqual(g.project_for_presentation()["options"][0]["parts"],["pitch","sabotage","rescue"])
+    def test_true_confidence_blind_and_scoring(self):
+        g,players=self.setup(CertifiedLiarGame)
+        self.assertEqual(g.phase,Phase.VOTING)
+        self.assertFalse(g.project_for_presentation()["resultNote"])
+        correct="true" if g.truth else "false"
+        wrong="false" if g.truth else "true"
+        players[1].score=150
+        for p,pick in zip(players,[correct+"_bold",wrong+"_bold",correct+"_safe",wrong+"_safe"]):
+            self.assertTrue(g.handle_player_command(p.id,"vote",{"target":pick}).ok)
+        g.tick()
+        self.assertEqual([p.score for p in players],[250,50,100,0])
+        self.assertEqual(g.project_for_presentation()["resultNote"],g.explanation)
+    def test_cinema_three_finished_scripts_without_points(self):
+        g,players=self.setup(AbsoluteCinemaGame,6)
+        for i in range(3):self.answer(g,players,f"Act {i} line")
+        self.assertEqual(g.phase,Phase.VOTING)
+        out=g.project_for_presentation()
+        self.assertEqual(len(out["options"]),3)
+        self.assertTrue(all(len(o["parts"])==4 for o in out["options"]))
+        self.assertIn("Act 2 line"," ".join(out["narrationLines"]))
+        for p in players:g.handle_player_command(p.id,"vote",{"target":"1"})
+        g.tick()
+        self.assertEqual(g.result_title,"Film 2 wins the audience award!")
+        self.assertEqual(sum(p.score for p in players),0)
+        self.assertTrue(g.project_for_presentation()["noPoints"])
+
+if __name__=="__main__":unittest.main()

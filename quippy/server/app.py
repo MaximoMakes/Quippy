@@ -190,7 +190,7 @@ def create_app(
         plans = []
         cue_plans = {}
         for room in manager.rooms.values():
-            if not isinstance(room.game, ClassicGame) or room.presentation_token not in room.sockets:
+            if room.presentation_token not in room.sockets:
                 continue
             voices = ("sidekick", "quipity") if room.narrator_voice == "duo" else (room.narrator_voice,)
             for voice in voices:
@@ -198,7 +198,7 @@ def create_app(
                     continue
                 bank = NARRATOR_LINES[voice]
                 cues = [speech_text(bank[cue]) for cue in CUE_ORDER
-                        if not (voice == "custom" and _find_cue_file(cue))]
+                        if not (voice == "custom" and cue != "answering" and _find_cue_file(cue))]
                 if voice == voices[-1]:
                     cues += list(REACTIONS)
                 cue_plans.setdefault(voice, cues)
@@ -215,14 +215,13 @@ def create_app(
             await asyncio.sleep(0.25)
             for room in list(manager.rooms.values()):
                 prev_ver = getattr(room.game, "state_version", 0)
-                if isinstance(room.game, ClassicGame) and room.presentation_token not in room.sockets:
+                if room.presentation_token not in room.sockets:
                     room.game.set_narration_enabled(False)
                 room.game.tick()
                 timer_changed = False
-                if isinstance(room.game, ClassicGame):
-                    timer = (room.game.phase_serial, room.game.remaining_ms() // 1000)
-                    timer_changed = last_prompt_mode_timer.get(room.code) != timer
-                    last_prompt_mode_timer[room.code] = timer
+                timer = (id(room.game), room.game.phase_serial, room.game.remaining_ms() // 1000)
+                timer_changed = last_prompt_mode_timer.get(room.code) != timer
+                last_prompt_mode_timer[room.code] = timer
                 if getattr(room.game, "state_version", 0) != prev_ver or timer_changed:
                     await manager.broadcast_room(room)
             refresh_voice_queue()
@@ -459,11 +458,10 @@ def create_app(
         if req.voice not in ("custom", "gamer", "quipity", "sidekick", "duo", "browser"):
             raise HTTPException(status_code=400, detail="Unknown narrator.")
         room.narrator_voice = req.voice
-        if isinstance(room.game, ClassicGame):
-            prev = room.game.state_version
-            room.game.set_narration_enabled(req.pace and req.token in room.sockets)
-            if room.game.state_version != prev:
-                await manager.broadcast_room(room)
+        prev = room.game.state_version
+        room.game.set_narration_enabled(req.pace and req.token in room.sockets)
+        if room.game.state_version != prev:
+            await manager.broadcast_room(room)
         refresh_voice_queue()
         return {"voice": req.voice}
 
@@ -473,7 +471,7 @@ def create_app(
         session = manager.tokens.verify(req.token, room.code) if room else None
         if not session or session.role != Role.PRESENTATION:
             raise HTTPException(status_code=403, detail="Invalid presentation session.")
-        released = isinstance(room.game, ClassicGame) and room.game.complete_narration(req.serial)
+        released = room.game.complete_narration(req.serial)
         if released:
             await manager.broadcast_room(room)
         return {"released": released}
@@ -490,7 +488,7 @@ def create_app(
             session = manager.tokens.verify(req.token, room.code) if room else None
             if not session or session.role not in (Role.HOST, Role.PRESENTATION):
                 raise HTTPException(status_code=403, detail="Invalid narration session.")
-            if voice_prefetch_enabled and isinstance(room.game, ClassicGame):
+            if voice_prefetch_enabled:
                 scope = static_scope(req.voice) if is_static(req.voice,req.text) else round_scope(room) + (req.voice,)
                 # A persisted standard cue can bypass a busy neural worker entirely.
                 synth = None
@@ -507,7 +505,7 @@ def create_app(
         if synth is not None:
             audio_bytes, ctype = synth
             return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store", "X-Quippy-Voice-Cache": status})
-        cue_file = _find_cue_file(req.cue) if req.cue and req.voice == "custom" else None
+        cue_file = _find_cue_file(req.cue) if req.cue and req.cue != "answering" and req.voice == "custom" else None
         return Response(
             content=json.dumps({
                 "fallback": "browser",
@@ -591,7 +589,7 @@ def create_app(
         finally:
             if room.sockets.get(token) is websocket:
                 room.sockets.pop(token, None)
-            if st.role == Role.PRESENTATION and token not in room.sockets and isinstance(room.game, ClassicGame):
+            if st.role == Role.PRESENTATION and token not in room.sockets :
                 room.game.set_narration_enabled(False)
                 refresh_voice_queue()
                 await manager.broadcast_room(room)

@@ -13,6 +13,7 @@ export class HighlightReel {
     const m=s.matchup;
     if(m) this.frames.push({title:m.prompt,lines:[m.a,m.b].filter(Boolean)});
     else if(s.bestQuip) this.frames.push({title:s.bestQuip.prompt,lines:[s.bestQuip.answer]});
+    else if(s.extraMode)this.frames.push({title:s.resultTitle||s.prompt,lines:(s.results||[]).map(e=>e.parts?.join(" | ")||e.text).filter(Boolean)});
     else this.frames.push({title:s.finalPrompt,lines:(s.finalEntries||[]).map(e=>e.text)});
     if(this.frames.length>30)this.frames.shift();
   }
@@ -41,6 +42,22 @@ export class ShowCommentary {
     if(s.phase==="lobby"){this.lastWinner="";this.streak=0;this.leader="";this.lastKey="";this.callback="";this.usedCallback=false;return "";}
     if(s.phase==="introduction"&&s.roundNum>1&&this.callback&&!this.usedCallback){
       this.usedCallback=true;return "Let's see if anyone can top this one from earlier: "+this.callback;
+    }
+    if(s.phase==="reveal"&&s.extraMode){
+      const key=[s.room,s.mode,s.roundNum,s.phaseSerial].join(":");
+      if(this.lastKey===key)return "";
+      this.lastKey=key;
+      const leaders=[...(s.players||[])].sort((a,b)=>b.score-a.score);
+      const leader=leaders[0]?.id;
+      const changed=this.leader&&leader&&leader!==this.leader;
+      this.leader=leader;
+      if(changed&&!s.noPoints)return "A comeback! The scoreboard just got interesting.";
+      if(s.mode==="the_defendant")return s.resultTitle==="GUILTY!"?"Order in the court. That evidence was certainly something.":"The courtroom will never financially recover from this.";
+      if(s.mode==="terrible_investments")return "I am legally obligated to say that was not a real investment.";
+      if(s.mode==="certified_liar")return "Reality remains considerably stranger than fiction.";
+      if(s.mode==="doodle_duel")return "I expect the museum to call any minute now.";
+      if(s.mode==="absolute_cinema")return "That is a wrap. Please do not ask about the budget.";
+      return "";
     }
     if(s.phase!=="reveal"||!s.matchup)return "";
     const m=s.matchup,key=[s.roundNum,m.index,s.phaseSerial].join(":");

@@ -19,11 +19,26 @@ class CourtGame(ClassicGame):
             others = [p.name for p in self.connected_players() if p.id not in (m.player_a,m.player_b)]
             accused = self.rng.choice(others) if others else "a fictional citizen"
             m.prompt = f"Fictional case: {accused} is accused of {self.CASES[i%len(self.CASES)]}. Which argument wins?"
+    def _set_phase(self, new_phase, duration_ms):
+        super()._set_phase(new_phase,duration_ms)
+        if new_phase==Phase.ANSWERING:
+            # The argument clock is authoritative even if the announcer is delayed.
+            self.complete_narration(self.phase_serial,grace=False)
+    def _cmd_answer(self, p, payload):
+        m = self._next_unanswered(p.id)
+        if self.phase == Phase.ANSWERING and (not m or payload.get("serial") != self.phase_serial or payload.get("assignment") != m.id):
+            return CommandResult(False, "This argument is already locked or the case has changed.", "STALE_PROMPT")
+        result = super()._cmd_answer(p, payload)
+        if result.ok and self._all_answered() and not self.paused:
+            # Completed arguments must never be held hostage by a delayed voice cue.
+            self._start_voting()
+        return result
     def project_for_player(self, player_id):
         out = super().project_for_player(player_id)
         if out["screen"] == "answer":
             m = self._next_unanswered(player_id)
             if m:
+                out["assignment"] = m.id
                 out["writingRole"] = "DEFENCE — argue for acquittal" if m.player_a == player_id else "PROSECUTION — argue for conviction"
         if out["screen"] == "vote":
             m = self.matchups[self.current_matchup_idx]
@@ -145,6 +160,10 @@ class RelayGame(ClassicGame):
             return []
         index=(self.relay_order.index(entry.author)-2)%len(self.relay_order)
         return list(self.chains[index])
+    def _cmd_final_vote_player(self,p,payload):
+        if not payload.get("abstain") and (not isinstance(payload.get("picks"),list) or len(payload["picks"]) != 1):
+            return CommandResult(False,"Choose exactly one chain.","INVALID_PICK")
+        return super()._cmd_final_vote_player(p,payload)
     def project_for_player(self,player_id):
         out=super().project_for_player(player_id)
         if out["screen"]=="writePrompt":
@@ -152,6 +171,7 @@ class RelayGame(ClassicGame):
                 writeContext=self._context(self._chain_index(player_id)),finalRound=False,
                 relayStage=self.relay_stage)
         if self.phase==Phase.FINAL_VOTING:
+            out["maxPicks"]=1
             out["ballotTitle"]="VOTE FOR THE FUNNIEST CHAIN" if self.mode_id=="context_collapse" else "CHOOSE THE TOP STORY"
             for option in out.get("options",[]):
                 option["parts"]=self._entry_parts(self.final_entries[option["idx"]])

@@ -5,12 +5,12 @@ export const MODE_ART = {
  court_of_quippy:["THE COURT","The Court of Quippy","Absurd cases. Two arguments. One ridiculous verdict.","court","#542c31","#e7c38a"],
  context_collapse:["CONTEXT / COLLAPSE","Context Collapse","Three writers. One spectacular misunderstanding.","chain","#273756","#b9f2bc"],
  quippy_news:["QNN","Quippy News Network","Breaking news from an entirely fictional world.","news","#233b61","#ffb4a8"],
- the_defendant:["ON TRIAL","The Defendant","Write an outrageous defence.","court","#694535","#e7c38a"],
- terrible_investments:["BAD IDEAS","Terrible Investments","Pitch a terrible invention.","chart","#355e4c","#d4eda7"],
- certified_liar:["TRUE?","Certified Liar","Invent a believable fake answer.","speech","#55466c","#f4bf9b"],
- absolute_cinema:["TAKE ONE","Absolute Cinema","Continue the most ridiculous script.","film","#42405c","#ffcb83"],
+ the_defendant:["ON TRIAL","The Defendant","Invent alibis and evidence, then deliver a jury verdict.","court","#694535","#e7c38a"],
+ terrible_investments:["BAD IDEAS","Terrible Investments","Pitch, sabotage, pivot: save the worst business.","chart","#355e4c","#d4eda7"],
+ certified_liar:["TRUE?","Certified Liar","Test strange claims and risk fictional points on your confidence.","speech","#55466c","#f4bf9b"],
+ absolute_cinema:["TAKE ONE","Absolute Cinema","Co-write three films and hear the host perform them.","film","#42405c","#ffcb83"],
  breaking_news:["EXTRA!","Breaking News","Finish a fictional headline.","news","#493955","#ffc5c5"],
- doodle_duel:["DRAW!","Doodle Duel","Sketch your way to comedy glory.","pencil","#4b657a","#f9ddad"],
+ doodle_duel:["DRAW!","Doodle Duel","Draw on your phone and vote in a live art gallery.","pencil","#4b657a","#f9ddad"],
  absolute_chaos:["CHAOS!","Absolute Chaos","A rotating mix of party challenges.","chain","#634267","#e0c4fa"]
 };
 const shapes={

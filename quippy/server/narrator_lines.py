@@ -50,4 +50,10 @@ REACTIONS = (
     "Three in a row! Somebody is on a roll.",
     "A comeback! The scoreboard just got interesting.",
     "I think we may have underestimated this room.",
+    "Order in the court. That evidence was certainly something.",
+    "The courtroom will never financially recover from this.",
+    "I am legally obligated to say that was not a real investment.",
+    "Reality remains considerably stranger than fiction.",
+    "I expect the museum to call any minute now.",
+    "That is a wrap. Please do not ask about the budget.",
 )
