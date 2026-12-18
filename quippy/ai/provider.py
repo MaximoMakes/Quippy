@@ -66,6 +66,7 @@ NARRATOR_PRESETS = {"quipity": "alba", "sidekick": "marius"}
 REFERENCE_NARRATORS = {"gamer": "gamer.wav", "rfk": "rfk.wav"}
 
 _REFERENCE_DIR = None
+_REFERENCE_LOCK = threading.Lock()
 
 @lru_cache(maxsize=4)
 def _decode_private_reference(voice: str, encoded: str) -> Path | None:
@@ -75,15 +76,21 @@ def _decode_private_reference(voice: str, encoded: str) -> Path | None:
         compressed = base64.b64decode(encoded, validate=True)
         if not 1000 <= len(compressed) <= 300_000:
             return None
-        if _REFERENCE_DIR is None:
-            _REFERENCE_DIR = tempfile.TemporaryDirectory(prefix="quippy-narrators-")
-        digest = hashlib.sha256(compressed).hexdigest()[:16]
-        path = Path(_REFERENCE_DIR.name) / f"{voice}-{digest}.wav"
-        if not path.is_file():
-            subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", "pipe:0",
-                            "-t", "12", "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(path)],
-                           input=compressed, check=True, capture_output=True, timeout=20)
-        return path
+        with _REFERENCE_LOCK:
+            if _REFERENCE_DIR is None:
+                _REFERENCE_DIR = tempfile.TemporaryDirectory(prefix="quippy-narrators-")
+            digest = hashlib.sha256(compressed).hexdigest()[:16]
+            path = Path(_REFERENCE_DIR.name) / f"{voice}-{digest}.wav"
+            if not path.is_file():
+                partial = path.with_suffix(".tmp.wav")
+                try:
+                    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", "pipe:0",
+                                    "-t", "12", "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(partial)],
+                                   input=compressed, check=True, capture_output=True, timeout=20)
+                    os.replace(partial, path)
+                finally:
+                    partial.unlink(missing_ok=True)
+            return path
     except (OSError, ValueError, subprocess.SubprocessError):
         _LOG.warning("Private reference for narrator %s could not be decoded", voice)
         return None

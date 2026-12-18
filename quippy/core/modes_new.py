@@ -25,10 +25,19 @@ class BluffBattleGame(_BasePartyMode):
         ("What gas makes up most of Earth's atmosphere?", "Nitrogen", ("n2",)),
         ("Which planet has the shortest day?", "Jupiter", ()),
         ("What is the largest organ of the human body?", "Skin", ("the skin",)),
-        ("What is the only even prime number?", "Two", ("2",)),
+        ("How many dots appear on all six faces of a standard die?", "Twenty-one", ("21", "twenty one")),
         ("What is the chemical symbol for tungsten?", "W", ()),
         ("How many sides does a dodecagon have?", "Twelve", ("12",)),
         ("Which continent has the largest desert on Earth?", "Antarctica", ()),
+        ("What is a group of crows traditionally called?", "A murder", ("murder",)),
+        ("How many keys does a standard full-size piano have?", "Eighty-eight", ("88", "eighty eight")),
+        ("What is the Roman numeral for 500?", "D", ()),
+        ("Which letter does not occur in the names of any US states?", "Q", ()),
+        ("What is the collective term for the bones in your wrist?", "Carpals", ("carpal bones",)),
+        ("In a standard deck of cards, how many cards are red?", "Twenty-six", ("26", "twenty six")),
+        ("Which SI unit measures electrical resistance?", "Ohm", ("ohms",)),
+        ("Which animal is on the Canadian five-cent coin?", "Beaver", ("a beaver", "the beaver")),
+        ("Which letter represents potassium on the periodic table?", "K", ()),
     )
 
     def _setup_round_prompt(self):

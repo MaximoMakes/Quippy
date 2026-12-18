@@ -110,13 +110,13 @@ class TestVoiceCues(unittest.TestCase):
 
     def test_reference_voice_needs_a_host_or_presentation_session(self) -> None:
         from unittest.mock import patch
-        with patch("quippy.server.app.synthesize_speech", return_value=(b"RIFFmock", "audio/wav")):
+        with patch("quippy.server.app.synthesize_speech", return_value=(b"RIFFmock", "audio/wav")), TestClient(self.app) as client:
             for voice in ("gamer", "rfk"):
-                self.assertEqual(self.client.post("/api/voice/speak", json={"text": "Hello", "voice": voice}).status_code, 403)
-                room = self.client.post("/api/rooms", json={"mode": "bluff_battle", "narrator": voice}).json()
+                self.assertEqual(client.post("/api/voice/speak", json={"text": "Hello", "voice": voice}).status_code, 403)
+                room = client.post("/api/rooms", json={"mode": "bluff_battle", "narrator": voice}).json()
                 payload = {"text": "Hello", "voice": voice, "room": room["room_code"]}
-                self.assertEqual(self.client.post("/api/voice/speak", json={**payload,"token":"invalid"}).status_code,403)
-                self.assertEqual(self.client.post("/api/voice/speak", json={**payload,"token":room["host_token"]}).status_code,200)
+                self.assertEqual(client.post("/api/voice/speak", json={**payload,"token":"invalid"}).status_code,403)
+                self.assertEqual(client.post("/api/voice/speak", json={**payload,"token":room["host_token"]}).status_code,200)
 
     def test_speak_fallback_and_local_tts_hook(self) -> None:
         # Without QUIPPY_TTS_URL -> graceful browser fallback JSON
