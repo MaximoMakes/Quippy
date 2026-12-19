@@ -177,3 +177,20 @@
 .mode-count{font-size:.8rem;color:var(--ink-muted)}
 .mode-tile[hidden]{display:none!important}
 .mode-tile .mode-genre{font-size:.7rem;letter-spacing:.05em;text-transform:uppercase;color:#5d536d;font-weight:900}
+
+/* 7.0 opt-in: physical ticket rail, cinema captions and departmental folders. */
+.action-show[data-kind="kitchen"] { --station-paper:#fff2ca; }
+.kitchen-rail { display:grid;grid-template-columns:repeat(4,minmax(0,1fr)); gap:clamp(6px,1.5vw,24px);margin:1.4rem 0; }
+.kitchen-lane { min-height:18vh;padding:clamp(7px,1vw,18px);background:#17131290;border:2px solid #ffce7b66;border-radius:16px; }
+.kitchen-lane h2 { font-size:clamp(.9rem,2vw,1.7rem);margin:0 0 .8rem; }
+.kitchen-ticket { background:var(--station-paper);color:#442f21;padding:.65em;margin:.4em 0;border-radius:3px;box-shadow:0 5px 0 #a5704750;font-weight:850;font-size:clamp(.85rem,1.7vw,1.45rem); }
+.kitchen-ticket small { display:block;font-size:.65em;letter-spacing:.08em;color:#8c392d; }
+.cinema-shot { background:#111;border:clamp(6px,1.5vw,22px) solid #262127;min-height:38vh;display:flex;flex-direction:column;justify-content:center;border-radius:8px;padding:clamp(12px,4vw,60px); }
+.cinema-caption { font-size:clamp(1.5rem,5vw,4.5rem);line-height:1.18;text-align:center;color:#fff4db;font-weight:800;overflow-wrap:anywhere; }
+.cinema-shot .action-cards { margin-top:2rem; }
+.action-show[data-kind="company"] .action-meter { background:#1c3a31;border:1px solid #e2ce8c; }
+[data-kind="company"] .action-choice-group { border-left:4px solid #b4c88b;padding-left:.55rem; }
+[data-kind="kitchen"] .action-choice-group { border-left:4px solid #f5b965;padding-left:.55rem; }
+.action-reference { margin-top:1rem; }
+[data-kind] .action-button { min-height:48px; }
+@media(max-width:600px){.kitchen-rail{grid-template-columns:repeat(2,minmax(0,1fr));}.action-controls .action-options{gap:8px;}}

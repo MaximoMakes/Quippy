@@ -106,6 +106,7 @@ def resolve_public_base_url(request: Request, lan_ip: str, port: int) -> str:
 
 class CreateRoomReq(BaseModel):
     mode: str = "classic"
+    ruleset: str = "original"
     pack: str = "classic_comedy"
     include_mature: bool = False
     narrator: str = "custom"
@@ -292,14 +293,14 @@ def create_app(
 
     @app.post("/api/rooms")
     async def create_room(req: CreateRoomReq, request: Request) -> dict[str, Any]:
-        if manager.registry.get(req.mode) is None:
-            raise HTTPException(status_code=400, detail="Unknown game mode.")
+        if manager.registry.get(req.mode, req.ruleset) is None:
+            raise HTTPException(status_code=400, detail="Unknown game mode or unavailable ruleset.")
         if req.narrator not in ("custom", "gamer", "rfk", "quipity", "sidekick", "duo", "browser"):
             raise HTTPException(status_code=400, detail="Unknown narrator.")
         if req.mode == "classic" and not content.get_prompts_for_pack(req.pack, req.include_mature):
             raise HTTPException(status_code=400, detail="Choose an available Classic prompt theme.")
         room, host_tok, pres_tok = manager.create_room(mode_id=req.mode, pack_id=req.pack,
-            include_mature=req.include_mature, narrator_voice=req.narrator)
+            include_mature=req.include_mature, narrator_voice=req.narrator, ruleset=req.ruleset)
         lan_ip = detect_lan_ip()
         base_url = resolve_public_base_url(request, lan_ip, port)
         return {
@@ -547,6 +548,9 @@ def create_app(
         try:
             while True:
                 raw = await websocket.receive_text()
+                if room.sockets.get(token) is not websocket:
+                    await websocket.close(code=4001, reason="Session replaced")
+                    break
                 if len(raw.encode("utf-8")) > MAX_WS_PAYLOAD_BYTES:
                     await websocket.send_json(
                         {"v": 1, "type": "error", "code": "PAYLOAD_TOO_LARGE", "error": "Message too large."}
@@ -588,11 +592,14 @@ def create_app(
                 if ok:
                     refresh_voice_queue()
                     await manager.broadcast_room(room)
+                elif code in ("STALE_PHASE", "INVALID_PICK"):
+                    await websocket.send_json({"v": 1, "type": "state", "data": manager.project_for_token(room, st)})
         except WebSocketDisconnect:
             pass
         finally:
-            if room.sockets.get(token) is websocket:
-                room.sockets.pop(token, None)
+            if room.sockets.get(token) is not websocket:
+                return
+            room.sockets.pop(token, None)
             if st.role == Role.PRESENTATION and token not in room.sockets:
                 room.game.set_narration_enabled(False)
                 refresh_voice_queue()

@@ -41,7 +41,7 @@ const GENRES={
  black_box:"Deduction",understaffed:"Cooperative",hive_mind:"Strategy"
 };
 export function mountGallery(root,select,modes,onChoose){
- const order=["classic","disaster_department","loose_ends","deal_room","black_box","understaffed","hive_mind","player_prompts","court_of_quippy","context_collapse","quippy_news"];
+ const order=["understaffed","absolute_cinema","disaster_department","classic","loose_ends","deal_room","black_box","hive_mind","player_prompts","court_of_quippy","context_collapse","quippy_news"];
  root.replaceChildren();
  const toolbar=document.createElement("div");toolbar.className="mode-toolbar";
  const search=document.createElement("input");search.type="search";search.placeholder="Find a game";search.setAttribute("aria-label","Find a game");
@@ -68,7 +68,8 @@ export function mountGallery(root,select,modes,onChoose){
   const info=document.createElement("div");info.className="mode-tile-info";
   const h=document.createElement("strong");h.textContent=m.name||name;
   const detail=document.createElement("span");detail.textContent=MODE_ART[m.id]?desc:m.description||desc;
-  const count=document.createElement("small");count.textContent=(m.min_players||3)+"–"+(m.max_players||64)+" players";
+  const count=document.createElement("small");const preview=m.rulesets?.find(r=>r.id==="7.0-preview");
+  count.textContent=(m.min_players||3)+"–"+(m.max_players||64)+" players"+(preview?" · 7.0 preview available":"");
   const genre=document.createElement("small");genre.className="mode-genre";genre.textContent=button.dataset.genre;info.append(genre,h,detail,count);button.append(art,info);
   button.onclick=()=>{select.value=m.id;syncGallery(root,m.id);onChoose?.(m.id);};
   root.append(button);

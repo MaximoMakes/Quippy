@@ -394,7 +394,7 @@ function maybeNarrateAnswers(s) {
     }
   }
   // Completion is sent only after the cue AND all requested answer audio ends.
-  const reaction = commentary.reaction(s);
+  const reaction = s.ruleset==="7.0-preview"?"":commentary.reaction(s);
   audio.narratePhase(s.phase, lines, s.matchup?.landslide, reaction, !s.extraMode || s.phase==="lobby" || (s.phase==="winner_celebration" && !s.noPoints))
     .catch(err => console.warn("Narration interrupted", err))
     .finally(() => audio.completePhase(s.phaseSerial));

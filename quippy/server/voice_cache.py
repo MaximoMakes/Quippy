@@ -42,7 +42,15 @@ def future_lines(game, duo_speaker: str | None = None) -> list[str]:
         sequence=game._narration_lines() or []
         planned=[speech_text(line) for i,line in enumerate(sequence) if line and (not duo_speaker or duo_speaker==("sidekick" if i%2==0 else "quipity"))]
         # Cinema's completed acts are already final; pre-render them quietly while the next act is written.
-        if game.mode_id=="absolute_cinema" and phase=="answering":
+        if game.mode_id=="absolute_cinema" and getattr(game,"ruleset","original")=="7.0-preview":
+            # Accepted film lines only, never an unsubmitted draft. Preview
+            # beats use a single narrator (the first voice in duo mode).
+            if not duo_speaker or duo_speaker=="sidekick":
+                if phase=="answering":
+                    planned.extend(speech_text(r["text"]) for f in game.films for r in f["lines"] if r["kind"] in ("opening","rescue","closing"))
+                elif phase=="reveal" and game.stage==5:
+                    planned.extend(speech_text(b["text"]) for b in game.beats[game.beat_index+1:] if b["text"])
+        elif game.mode_id=="absolute_cinema" and phase=="answering":
             planned.extend(speech_text(line) for script in game.scripts for act in script["acts"] for line in act if line)
         return list(dict.fromkeys(planned))
     if phase == "prompt_writing":

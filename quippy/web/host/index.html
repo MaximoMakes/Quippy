@@ -83,6 +83,7 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
     </div>
     <div class="settings-grid" style="margin-bottom:12px">
       <label>Mode: <select id="modeSelect"></select></label>
+      <label id="rulesetLabel" hidden>Game rules: <select id="rulesetSelect"><option value="original">Original rules</option><option value="7.0-preview">7.0 Preview</option></select></label>
       <label id="classicPackLabel">Classic prompt theme: <select id="packSelect"></select></label>
     </div>
     <details id="hostModeDetails"><summary>Browse the game collection</summary><div id="hostModeGallery" class="mode-gallery compact"></div></details>
@@ -136,7 +137,7 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
     <h3>Party Playlist</h3>
     <p>Queue show modes; advance after the game without making a new room.</p>
     <select id="playlistMode"><option value="classic">Classic</option><option value="player_prompts">Player Prompts</option><option value="court_of_quippy">Court</option><option value="context_collapse">Context Collapse</option><option value="quippy_news">News Network</option></select>
-    <div class="row"><button id="playlistAdd" class="quiet">Add</button><button id="playlistSave">Save Queue</button><button id="playlistClear" class="quiet">Clear</button></div>
+    <div class="row"><button id="playlistAdd" class="quiet">Add</button><button id="playlistSave">Save Queue</button><button id="playlistClear" class="quiet">Clear</button><button id="previewQueue" class="quiet">7.0 trial playlist</button></div>
     <p id="playlistList"></p><button id="playlistNext">Next Playlist Game</button><p id="playlistStatus"></p>
   </section>
   <section class="card">
@@ -170,6 +171,7 @@ $("workshopImport").onclick=()=>$("workshopFile").click();
 $("workshopFile").onchange=async e=>{const file=e.target.files?.[0];e.target.value="";if(!file)return;try{if(file.size>128000)throw Error("Pack too large.");const data=JSON.parse(await file.text());if(!Array.isArray(data.prompts)||data.prompts.length>200||data.prompts.some(x=>typeof x!=="string"||x.length>180))throw Error("Invalid prompt pack.");$("workshopText").value=data.prompts.join("\n");$("workshopStatus").textContent="Imported locally. Click Use Pack to apply.";}catch(err){$("workshopStatus").textContent=err.message;}};
 const drawQueue=()=>$("playlistList").textContent=queueDraft.join(" → ")||"Empty queue";
 $("playlistAdd").onclick=()=>{if(queueDraft.length<12)queueDraft.push($("playlistMode").value);drawQueue();};
+$("previewQueue").onclick=()=>{queueDraft=["understaffed@7.0-preview","absolute_cinema@7.0-preview","disaster_department@7.0-preview"];drawQueue();};
 $("playlistClear").onclick=()=>{queueDraft=[];drawQueue();};
 $("playlistSave").onclick=()=>sock?.send("set_playlist",{modes:queueDraft});
 $("playlistNext").onclick=()=>sock?.send("advance_playlist",{});
@@ -232,12 +234,17 @@ function render(s) {
     $("playlistMode").replaceChildren();
     for (const m of s.modes) {
       $("playlistMode").add(new Option(m.name, m.id));
+      if(m.rulesets?.some(r=>r.id==="7.0-preview"))$("playlistMode").add(new Option(m.name+" (7.0 Preview)",m.id+"@7.0-preview"));
       $("modeSelect").add(new Option(m.name, m.id));
     }
     mountGallery($("hostModeGallery"),$("modeSelect"),s.modes,id=>sock?.send("switch_mode",{mode:id}));
   }
   $("modeSelect").value = s.mode;
   $("modeSelect").disabled=s.phase!=="lobby";
+  const preview=s.modes?.find(m=>m.id===s.mode)?.rulesets?.find(r=>r.id==="7.0-preview");
+  $("rulesetLabel").hidden=!preview;
+  $("rulesetSelect").value=s.ruleset||"original";
+  $("rulesetSelect").disabled=s.phase!=="lobby";
   syncGallery($("hostModeGallery"),s.mode,s.phase!=="lobby");
   $("workshopApply").disabled=s.phase!=="lobby"||s.mode!=="classic";
   $("workshopStatus").textContent=s.activePack==="__room_custom__"?"Workshop pack active in this room.":"";
@@ -295,6 +302,7 @@ $("skipBtn").onclick = () => sock.send("skip_phase", {});
 $("nextRoundBtn").onclick = () => sock.send("next_round", {});
 $("endBtn").onclick = () => { if (confirm("End the current game?")) sock.send("end_game", {}); };
 $("lobbyBtn").onclick = () => sock.send("return_lobby", {});
+$("rulesetSelect").onchange = e=>sock.send("switch_mode",{mode:cur.mode,ruleset:e.target.value});
 $("modeSelect").onchange = (e) => sock.send("switch_mode", { mode: e.target.value });
 $("packSelect").onchange = (e) => sock.send("select_pack", { pack: e.target.value });
 $("matureToggle").onchange = (e) => sock.send("select_pack", { pack: !e.target.checked && cur?.packs?.find(p=>p.id===$("packSelect").value)?.rating==="mature" ? "all" : $("packSelect").value, include_mature: e.target.checked });

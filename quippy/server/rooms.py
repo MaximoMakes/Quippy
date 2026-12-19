@@ -18,6 +18,7 @@ from quippy.core.mode import GameMode, ModeRegistry
 from quippy.core.modes_extra import ALL_EXTRA_MODES
 from quippy.core.modes_new import ALL_NEW_MODES
 from quippy.core.modes_action import ALL_ACTION_MODES
+from quippy.core.games import PREVIEW_MODES
 from quippy.core.modifiers import validate_answer_for_modifiers, validate_modifier_selection
 from quippy.core.types import Phase, PlayerId, Role, RoomCode, SpectatorId
 from quippy.storage.db import QuippyStorage, compute_awards
@@ -32,6 +33,8 @@ def build_default_registry() -> ModeRegistry:
         reg.register(cls)
     for cls in (*ALL_EXTRA_MODES, *ALL_NEW_MODES, *ALL_ACTION_MODES):
         reg.register(cls)
+    for cls in PREVIEW_MODES.values():
+        reg.register_preview(cls)
     return reg
 
 
@@ -50,6 +53,8 @@ class RoomSession:
     playlist_index: int = -1
     sockets: dict[str, WebSocket] = field(default_factory=dict)  # token -> WebSocket
     admin_log: list[dict[str, Any]] = field(default_factory=list)
+    broadcasting: bool = False
+    broadcast_pending: bool = False
 
 
 class RoomManager:
@@ -82,13 +87,16 @@ class RoomManager:
         seed: int | None = None,
         include_mature: bool = False,
         narrator_voice: str = "custom",
+        ruleset: str = "original",
     ) -> tuple[RoomSession, SessionToken, SessionToken]:
         rc = code or self._gen_code()
         prompts = self.content.get_prompts_for_pack(pack_id, include_mature=include_mature)
+        if ruleset != "original" and not self.registry.get(mode_id, ruleset):
+            raise ValueError("Unavailable ruleset")
         if mode_id == "classic":
             game: GameMode = ClassicGame(rc, prompts=prompts, clock=self.clock, seed=seed)
         else:
-            cls = self.registry.get(mode_id) or ClassicGame
+            cls = self.registry.get(mode_id, ruleset) or ClassicGame
             if issubclass(cls, ClassicGame):
                 game = cls(rc, prompts=prompts, clock=self.clock, seed=seed)
             else:
@@ -104,15 +112,15 @@ class RoomManager:
     def get_room(self, code: str) -> RoomSession | None:
         return self.rooms.get(RoomCode(code.upper().strip()))
 
-    def switch_mode(self, code: RoomCode, mode_id: str) -> tuple[bool, str | None]:
+    def switch_mode(self, code: RoomCode, mode_id: str, ruleset: str = "original") -> tuple[bool, str | None]:
         room = self.rooms.get(code)
         if not room:
             return False, "Room not found."
         if room.game.get_phase() != Phase.LOBBY:
             return False, "Can only switch modes in the lobby."
-        cls = self.registry.get(mode_id)
+        cls = self.registry.get(mode_id, ruleset)
         if not cls:
-            return False, f"Unknown mode: {mode_id}"
+            return False, f"Unknown mode or ruleset: {mode_id} / {ruleset}"
 
         # Preserve existing players
         old_players = list(getattr(room.game, "players", {}).values())
@@ -133,6 +141,9 @@ class RoomManager:
                 np.is_host = p.is_host
                 np.connected = p.connected
                 np.custom_avatar_data = p.custom_avatar_data
+                np.color_idx = p.color_idx
+                np.avatar_color = p.avatar_color
+                np.banned = p.banned
         new_game.spectators = dict(getattr(room.game, "spectators", {}))
         # IDs from earlier room membership may be non-contiguous.
         if hasattr(new_game, "_next_id_seq"):
@@ -175,11 +186,14 @@ class RoomManager:
         return True,None
 
     def set_playlist(self, room: RoomSession, modes: Any) -> tuple[bool, str | None]:
-        supported = {"classic","player_prompts","court_of_quippy","context_collapse","quippy_news"}
         if room.game.get_phase() != Phase.LOBBY:
             return False,"Configure the playlist in the lobby."
-        if not isinstance(modes,list) or len(modes)>12 or any(not isinstance(m,str) or m not in supported for m in modes):
-            return False,"Select up to 12 supported show modes."
+        if not isinstance(modes,list) or len(modes)>12 or any(not isinstance(m,str) for m in modes):
+            return False,"Select up to 12 games."
+        for entry in modes:
+            mode,_,ruleset=entry.partition("@")
+            if not self.registry.get(mode,ruleset or "original"):
+                return False,"Unavailable game or ruleset in playlist."
         room.playlist = list(modes)
         room.playlist_index = -1
         return True,None
@@ -189,12 +203,19 @@ class RoomManager:
             return False,"Finish the game before advancing the playlist."
         if not room.playlist or room.playlist_index+1 >= len(room.playlist):
             return False,"Playlist complete."
+        idx=room.playlist_index+1
+        mode,_,ruleset=room.playlist[idx].partition("@")
+        cls=self.registry.get(mode,ruleset or "original")
+        count=len(room.game.connected_players())
+        if not cls or (ruleset=="7.0-preview" and count and not cls.min_players<=count<=cls.max_players):
+            return False,f"Next game requires {cls.min_players}–{cls.max_players} connected players." if cls else "Game unavailable."
+        if len(room.game.players)>cls.max_players:
+            return False,"Remove disconnected players in the lobby before switching."
         if room.game.get_phase()==Phase.WINNER_CELEBRATION:
             result=room.game.handle_host_command("__host__","return_lobby",{})
             if not result.ok:
                 return False,result.error
-        idx=room.playlist_index+1
-        ok,err=self.switch_mode(room.code,room.playlist[idx])
+        ok,err=self.switch_mode(room.code,mode,ruleset or "original")
         if ok:
             room.playlist_index=idx
         return ok,err
@@ -242,6 +263,7 @@ class RoomManager:
             d["playlist"] = list(room.playlist)
             d["playlistIndex"] = room.playlist_index
             d["modes"] = self.registry.list_modes()
+            d["ruleset"] = getattr(room.game, "ruleset", "original")
             d["activeModifiers"] = list(room.active_modifiers)
             d["adminLog"] = room.admin_log[-20:]
             d["presentationToken"] = room.presentation_token
@@ -254,7 +276,7 @@ class RoomManager:
                 manifest = self.content.manifests.get(room.active_pack)
                 d["packName"] = "All Classic themes" if room.active_pack == "all" else "Workshop pack" if room.active_pack == "__room_custom__" else manifest.name if manifest else "Classic"
             d["activeModifiers"] = list(room.active_modifiers)
-            if room.game.get_phase() == Phase.WINNER_CELEBRATION:
+            if room.game.get_phase() == Phase.WINNER_CELEBRATION and not getattr(room.game, "no_points", False):
                 standings = [
                     {
                         "name": p["name"],
@@ -277,9 +299,24 @@ class RoomManager:
             d["activePack"] = room.active_pack
             d["packs"] = self.content.list_packs(include_mature=room.include_mature)
             d["modes"] = self.registry.list_modes()
+            d["ruleset"] = getattr(room.game, "ruleset", "original")
         return d
 
     async def broadcast_room(self, room: RoomSession) -> None:
+        # A burst of independent actions can arrive while a snapshot is being
+        # sent. Coalesce into the newest snapshot instead of competing sends.
+        room.broadcast_pending = True
+        if room.broadcasting:
+            return
+        room.broadcasting = True
+        try:
+            while room.broadcast_pending:
+                room.broadcast_pending = False
+                await self._broadcast_snapshot(room)
+        finally:
+            room.broadcasting = False
+
+    async def _broadcast_snapshot(self, room: RoomSession) -> None:
         # Check if game just finished to record persistence
         if room.game.get_phase() == Phase.WINNER_CELEBRATION and not room.recorded_finish and not getattr(room.game,"no_points",False):
             room.recorded_finish = True
@@ -300,20 +337,27 @@ class RoomManager:
         elif room.game.get_phase() == Phase.LOBBY:
             room.recorded_finish = False
 
-        dead_tokens: list[str] = []
+        dead_tokens = []
         for tok, ws in list(room.sockets.items()):
             st = self.tokens.verify(tok, room.code)
             if not st:
-                dead_tokens.append(tok)
+                dead_tokens.append((tok,ws))
                 continue
             try:
                 payload = self.project_for_token(room, st)
                 await ws.send_json({"v": 1, "type": "state", "data": payload})
             except Exception:
-                dead_tokens.append(tok)
+                dead_tokens.append((tok,ws))
 
-        for tok in dead_tokens:
-            room.sockets.pop(tok, None)
+        for tok,ws in dead_tokens:
+            if room.sockets.get(tok) is not ws:
+                continue
+            room.sockets.pop(tok,None)
+            st=self.tokens.verify(tok,room.code)
+            if st and st.role==Role.PLAYER:
+                room.game.set_player_connected(PlayerId(st.actor_id),False)
+            elif st and st.role==Role.PRESENTATION:
+                room.game.set_narration_enabled(False)
 
     def handle_ws_command(
         self, room: RoomSession, st: SessionToken, cmd_type: str, payload: dict[str, Any]
@@ -334,7 +378,7 @@ class RoomManager:
                 ok,err=self.advance_playlist(room)
                 return ok,err,None if ok else "PLAYLIST_ERROR"
             if cmd_type == "switch_mode":
-                ok, err = self.switch_mode(room.code, str(payload.get("mode", "classic")))
+                ok, err = self.switch_mode(room.code, str(payload.get("mode", "classic")), str(payload.get("ruleset", "original")))
                 if ok:
                     room.admin_log.append({"action": "switch_mode", "mode": payload.get("mode")})
                 return ok, err, None if ok else "MODE_ERROR"
