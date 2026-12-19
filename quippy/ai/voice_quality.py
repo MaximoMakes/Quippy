@@ -16,17 +16,14 @@ def measure(data):
     if not samples or not rate:raise ValueError("Empty speech")
     width=max(1,rate//20)
     levels=[]
-    silence=longest=0
+    longest=0;last=None
     for i in range(0,len(samples),width):
         block=samples[i:i+width:4]
         level=math.sqrt(sum(x*x for x in block)/len(block))
         if level>140:
-            levels.append(level);silence=0
-        elif levels:
-            silence+=1
-        if level>140 and len(levels)>1:
-            longest=max(longest,i//width-last-1)
-        if level>140:last=i//width
+            levels.append(level)
+            if last is not None:longest=max(longest,i//width-last-1)
+            last=i//width
     levels.sort()
     return dict(seconds=len(samples)/rate,active=len(levels)*.05,
                 level=levels[len(levels)//2] if levels else 0,
@@ -58,3 +55,14 @@ def match_level(data,path):
         return output.getvalue()
     except (ValueError,OSError,EOFError,wave.Error,TypeError):
         return data
+
+def compare(data,path):
+    """Report observable audio properties, never a speaker-identity percentage."""
+    try:
+        stats=measure(data)
+        reference=reference_level(str(path),path.stat().st_mtime_ns)
+        if not reference or not stats["level"]:return "No usable reference"
+        db=20*math.log10(stats["level"]/reference)
+        return f"{stats['seconds']:.1f}s audio | {db:+.1f} dB vs reference | longest pause {stats['gap']:.2f}s"
+    except (AttributeError,ValueError,OSError,EOFError,wave.Error,TypeError):
+        return "No comparable PCM reference"

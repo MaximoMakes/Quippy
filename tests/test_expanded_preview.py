@@ -41,9 +41,16 @@ class ExpandedTests(unittest.TestCase):
     def test_voice_dropout_and_reference(self):
         bad=provider._pcm_to_wav_bytes([.2,-.2]*12000+[0]*72000+[.2,-.2]*12000)
         self.assertFalse(provider._native_clip_ok(bad,"Here is a sentence."))
-        for voice in ("rfk","gamer"):
-            ref=provider.resolve_narrator_reference(voice,None)
-            data=ref.read_bytes()
-            stats=voice_quality.measure(data)
-            self.assertGreater(stats["active"],5)
+        # CI uses a generated fixture. Private narrator recordings stay outside Git.
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            ref=Path(folder)/"reference.wav"
+            data=provider._pcm_to_wav_bytes([.2,-.2]*72000)
+            ref.write_bytes(data)
             self.assertEqual(voice_quality.match_level(data,ref),data)
+            quiet=provider._pcm_to_wav_bytes([.1,-.1]*72000)
+            matched=voice_quality.match_level(quiet,ref)
+            self.assertGreater(voice_quality.measure(matched)["level"],voice_quality.measure(quiet)["level"])
+            self.assertEqual(voice_quality.measure(matched)["seconds"],6)
+            self.assertIn("reference",voice_quality.compare(matched,ref))

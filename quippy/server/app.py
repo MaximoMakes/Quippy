@@ -118,6 +118,7 @@ class JoinRoomReq(BaseModel):
 
 
 class SpeakReq(BaseModel):
+    check_audio: bool = False
     text: str
     cue: str = ""
     room: str = ""
@@ -508,7 +509,14 @@ def create_app(
             synth = await asyncio.to_thread(render_voice, req.text, req.voice)
         if synth is not None:
             audio_bytes, ctype = synth
-            return Response(content=audio_bytes, media_type=ctype, headers={"Cache-Control": "no-store", "X-Quippy-Voice-Cache": status})
+            headers={"Cache-Control":"no-store","X-Quippy-Voice-Cache":status}
+            if req.check_audio and req.room and req.voice in ("gamer","rfk","custom"):
+                from quippy.ai import provider, voice_quality
+                def report():
+                    path=provider.resolve_reference_voice_path(base_dir) if req.voice=="custom" else provider.resolve_narrator_reference(req.voice,base_dir)
+                    return voice_quality.compare(audio_bytes,path)
+                headers["X-Quippy-Audio-Check"]=await asyncio.to_thread(report)
+            return Response(content=audio_bytes, media_type=ctype, headers=headers)
         cue_file = _find_cue_file(req.cue) if req.cue and req.cue != "answering" and req.voice == "custom" else None
         return Response(
             content=json.dumps({

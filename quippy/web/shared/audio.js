@@ -541,7 +541,7 @@ export class QuippyAudio {
     );
   }
 
-  async speakText(text, seqToken = null, speaker = null) {
+  async speakText(text, seqToken = null, speaker = null, report = null) {
     const raw = String(text || "").trim().slice(0, 400);
     const spoken = normalizeForSpeech(raw);
     if (!spoken) return;
@@ -560,16 +560,18 @@ export class QuippyAudio {
       const ttsRes = await fetch("/api/voice/speak", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: spoken, voice, ...this._voiceSession }),
+        body: JSON.stringify({ text: spoken, voice, check_audio:!!report, ...this._voiceSession }),
       });
       if (token !== this._speechSeqToken || this.muted || this.personality !== personality) return;
       if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
+        if(report)report(ttsRes.headers.get("X-Quippy-Audio-Check")||"Server audio received");
         const played = await this._playAudioResponse(ttsRes, token);
         if (played) return;
       }
     } catch {}
 
     if (token !== this._speechSeqToken || this.muted || this.personality !== personality) return;
+    if(report)report("Server voice unavailable. Using device fallback if available.");
     const label = voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : voice === "rfk" ? "RFK Jr. (AI voice)" : "Markiplier (AI voice)";
     console.warn(label + " synthesis unavailable. Check the Quippy server and voice setup.");
     if("speechSynthesis" in window){
@@ -690,7 +692,7 @@ export class QuippyAudio {
     } catch {}
   }
 
-  async testVoice() {
+  async testVoice(report = null) {
     this.enable();
     this.cancelSpeech();
     const token = this._speechSeqToken;
@@ -699,7 +701,7 @@ export class QuippyAudio {
       "Option A: Three raccoons in a trench coat.",
       "Option B: A suspiciously sophisticated refrigerator."]) {
       if (token !== this._speechSeqToken) return;
-      await this.speakText(line, token);
+      await this.speakText(line, token, null, report);
     }
   }
 

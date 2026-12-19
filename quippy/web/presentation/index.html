@@ -174,7 +174,7 @@ header .brandmark { color:#f4e8cb; text-shadow:3px 3px 0 #16121e; }
   <div class="stage-tools">
     <button id="audioBtn" type="button">Enable Audio</button>
     <details><summary>Show controls ⚙</summary><div class="controls-bar">
-    <button id="testVoiceBtn" class="quiet" type="button">Test Voice</button>
+    <button id="testVoiceBtn" class="quiet" type="button">Test Voice</button><output id="audioCheck" aria-live="polite"></output>
     <button id="musicBtn" class="quiet" type="button">Mute Music</button>
     <button id="readAnswersBtn" class="quiet" type="button">Narrate Answers: On</button>
     <select id="narratorSelect" aria-label="Narrator personality">
@@ -250,7 +250,8 @@ $("audioBtn").onclick = enableAudioUI;
 if ($("audioUnlockBanner")) $("audioUnlockBanner").onclick = enableAudioUI;
 $("testVoiceBtn").onclick = async () => {
   enableAudioUI();
-  await audio.testVoice();
+  $("audioCheck").textContent="";
+  await audio.testVoice(message=>{$("audioCheck").textContent=message;});
 };
 window.addEventListener("pointerdown", enableAudioUI, { once: true });
 window.addEventListener("keydown", enableAudioUI, { once: true });
