@@ -210,6 +210,7 @@ import { QuippySocket } from "/shared/quippy-ws.js";
 import { QuippyAudio } from "/shared/audio.js";
 import { HighlightReel, ShowCommentary } from "/shared/show-extras.js";
 import { applyMode } from "/shared/mode-gallery.js";
+import { renderActionShow } from "/shared/action-board.js";
 
 const $ = (id) => document.getElementById(id);
 const reel = new HighlightReel();
@@ -439,7 +440,7 @@ function render(s, joinUrl) {
     stage.innerHTML = `
       <div class="lobby-grid anim-pop">
         <div class="card">
-          <div class="eyebrow">${esc(s.modeName||mode[1])}${s.packName?" · "+esc(s.packName):""}</div><h2 style="margin-top:5px">Players (${players.length})</h2>
+          <div class="eyebrow">${esc(s.modeName||mode[1])}${s.packName?" · "+esc(s.packName):""}</div>${s.gameInstructions?"<p>"+esc(s.gameInstructions)+"</p>":""}<h2 style="margin-top:5px">Players (${players.length})</h2>
           <div class="player-grid">
             ${slice.map((p) => `
               <div class="player-card ${p.connected ? "" : "disconnected"}">
@@ -461,6 +462,9 @@ function render(s, joinUrl) {
     return;
   }
 
+  if(s.actionBoard && (["answering","reveal"].includes(s.phase)||(s.teamGame&&["scoreboard","winner_celebration"].includes(s.phase)))){
+    renderActionShow(stage,s);return;
+  }
   if(s.extraMode && ["answering","voting","reveal","scoreboard","winner_celebration"].includes(s.phase)){
     const isReveal=s.phase==="reveal" || (s.noPoints && s.phase==="winner_celebration");
     const imageMarkup = r => r.drawing && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(r.drawing)

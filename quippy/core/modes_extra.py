@@ -641,20 +641,29 @@ class TheDefendantGame(_BasePartyMode):
 class TerribleInvestmentsGame(_BasePartyMode):
     mode_id = "terrible_investments"
     display_name = "Terrible Investments"
-    description = "Invent a doomed business, sabotage someone else's business, then rescue yours and allocate a limited budget across competitors."
+    description = "Build an absurd company across rounds. Sabotage rivals, pivot after market shocks, and fund businesses with real cash reserves."
     CATEGORIES = (
         "An appliance nobody asked for", "A subscription service for an everyday problem",
         "A luxury product with a disastrous flaw", "An app that makes a simple task harder",
         "A futuristic restaurant", "A service for inconvenienced ghosts",
     )
+    MARKET_EVENTS = (
+        ("Rent has doubled", 160), ("A bizarre recall has hit the market", 140),
+        ("Customers have become obsessed with subscriptions", 90),
+        ("The economy is buying absolutely everything", 60),
+        ("An unexpected delivery crisis", 125),
+    )
     def _setup_round_prompt(self):
         self.order = list(self.round_players)
         self.rng.shuffle(self.order)
+        if self.round_num == 1:
+            self.company_ledger = {p: {"pitch": "", "cash": 200} for p in self.players}
+        self.market_event, self.operating_cost = self.rng.choice(self.MARKET_EVENTS)
         self.pitches = {}
         self.disasters = {}
         self.stage_title = "Stage 1 · The pitch"
         self.vote_title = "Allocate your 3 investment chips (max 2 per company)"
-        self.prompt_text = f"Invent a business: {self.rng.choice(self.CATEGORIES)}. Name it and describe what it does."
+        self.prompt_text = f"Invent a business: {self.rng.choice(self.CATEGORIES)}. Name it and describe what it does." if self.round_num==1 else f"Market update: {self.market_event}. Operating cost: {self.operating_cost} credits. Evolve your company for the new market."
 
     def _answer_prompt(self,pid):
         if self.stage == 1:
@@ -662,6 +671,9 @@ class TerribleInvestmentsGame(_BasePartyMode):
             return f"Your rival pitches: {self.pitches[target]} — invent one ridiculous obstacle that threatens their business."
         if self.stage == 2:
             return f"Your pitch: {self.pitches[pid]} | Disaster: {self.disasters[pid]} | How will you save your business?"
+        if self.round_num > 1:
+            ledger = self.company_ledger[pid]
+            return f"{self.prompt_text} | Your previous company: {ledger['pitch'] or 'New venture'} | Cash reserve: {ledger['cash']} credits. Pitch a new product or pivot."
         return self.prompt_text
 
     def _after_answers(self):
@@ -685,7 +697,9 @@ class TerribleInvestmentsGame(_BasePartyMode):
 
     def _option(self,pid,sub):
         parts=[self.pitches.get(pid,""),self.disasters.get(pid,""),str(sub)]
-        return {"id":pid,"text":f"Pitch: {parts[0]}. Disaster: {parts[1]}. Rescue: {parts[2]}","parts":parts,"labels":["Pitch","Disaster","Rescue"]}
+        ledger = self.company_ledger.get(pid, {"cash": 200})
+        return {"id":pid,"text":f"Pitch: {parts[0]}. Disaster: {parts[1]}. Rescue: {parts[2]}","parts":parts,"labels":["Pitch","Disaster","Rescue"],
+                "companyCash": ledger["cash"], "operatingCost": self.operating_cost}
 
     def handle_player_command(self, pid, cmd_type, payload):
         if cmd_type != "vote":
@@ -712,21 +726,29 @@ class TerribleInvestmentsGame(_BasePartyMode):
         for pid,sub in self.submissions.items():
             backed = self.votes.get(pid,{})
             bonus = sum(chips*50 for target,chips in backed.items() if top and funding.get(target)==top)
-            pts = funding[pid]*100 + bonus
+            ledger = self.company_ledger[pid]
+            # Investments pay operating costs before the next round. Insolvent
+            # players can still play and receive a small recapitalization.
+            capital = ledger["cash"] + funding[pid]*100 - self.operating_cost
+            survived = capital >= 0
+            ledger.update(pitch=self.pitches.get(pid,ledger["pitch"]),cash=max(50,capital))
+            survival_bonus = min(100, ledger["cash"]//5) if self.round_num>1 and survived else 0
+            pts = funding[pid]*100 + bonus + survival_bonus
             self.players[pid].score += pts
             self.players[pid].total_votes += funding[pid]
             self.last_results.append({**self._option(pid,sub),"author":self.players[pid].name,
-                                      "votes":funding[pid],"points":pts,"label":f"{funding[pid]} chips raised · {bonus} investor bonus"})
+                                      "votes":funding[pid],"points":pts,"label":f"{funding[pid]} chips · {ledger['cash']} cash · {bonus+survival_bonus} bonus",
+                                      "companyCash":ledger["cash"],"survived":survived})
         self.last_results.sort(key=lambda r:-r["votes"])
         winners = [r["author"] for r in self.last_results if r["votes"]==top]
         self.result_title = " & ".join(winners)+" secured the most funding!" if top else "The market has collapsed!"
-        self.result_note = "Founders earn 100 per chip raised. Backers earn 50 per chip invested in a top-funded rival. No self-investment."
+        self.result_note = f"Operating costs: {self.operating_cost}. Cash carries into the next round. Founders earn 100 per chip, backers 50 per chip in a top rival, and solvent companies earn a survival bonus from round two."
         self._set_phase(Phase.REVEAL,self.reveal_ms)
 
     def project_for_player(self,pid):
         out = super().project_for_player(pid)
         if out["screen"]=="modeVote":
-            out.update(allocationBudget=3,allocationCap=min(3,2 if len(out["options"])>1 else 3))
+            out.update(allocationBudget=3,allocationCap=min(3,2 if len(out["options"])>1 else 3),ballotHint=f"Market: {self.market_event}. Your reserve: {self.company_ledger[pid]['cash']} credits.")
         return out
 
     def _narration_lines(self):
@@ -846,13 +868,23 @@ class AbsoluteCinemaGame(_BasePartyMode):
         "A space station receives a message from a very confused visitor.",
     )
     ACTS=("Opening scene","The plot twist","Grand finale")
+    GENRES=("Noir detective film","Low-budget science fiction","Overdramatic romance","Disaster movie","Silent-era comedy","Mockumentary")
+    MANDATES=(
+        "Introduce a prop that should never be here.",
+        "Reveal that a completely ordinary item has a secret.",
+        "Resolve the conflict without introducing a new character.",
+        "Include a dramatic misunderstanding.",
+        "Give a background character the decisive line.",
+        "Bring back a detail introduced earlier.",
+    )
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         self.total_rounds=1
         self.no_points=True
 
     def _setup_round_prompt(self):
-        self.scripts=[{"seed":seed,"acts":[[],[],[]]} for seed in self.rng.sample(self.SEEDS,3)]
+        genres=self.rng.sample(self.GENRES,3)
+        self.scripts=[{"seed":seed,"genre":genre,"acts":[[],[],[]],"mandates":self.rng.sample(self.MANDATES,3)} for seed,genre in zip(self.rng.sample(self.SEEDS,3),genres)]
         self.order=list(self.round_players)
         self.rng.shuffle(self.order)
         self.stage_title=self.ACTS[0]
@@ -865,7 +897,7 @@ class AbsoluteCinemaGame(_BasePartyMode):
     def _answer_prompt(self,pid):
         script=self.scripts[self._script_index(pid)]
         prior=" / ".join(line for act in script["acts"][:self.stage] for line in act)
-        return f"Film {self._script_index(pid)+1}: {script['seed']}"+(f" | Story so far: {prior}" if prior else "")+f" | Write {self.ACTS[self.stage].lower()} (one short line of dialogue or action)."
+        return f"Film {self._script_index(pid)+1}: {script['genre']} — {script['seed']}"+(f" | Story so far: {prior}" if prior else "")+f" | Director's note: {script['mandates'][self.stage]} | Write {self.ACTS[self.stage].lower()} (one short line of dialogue or action)."
 
     def _after_answers(self):
         for pid in self.order:
@@ -888,8 +920,8 @@ class AbsoluteCinemaGame(_BasePartyMode):
     def _options(self,pid):
         opts=[]
         for i,script in enumerate(self.scripts):
-            parts=[script["seed"]]+[" ".join(act) for act in script["acts"]]
-            opts.append({"id":str(i),"text":f"Film {i+1}","parts":parts,"labels":["Premise",*self.ACTS]})
+            parts=[f"{script['genre']} — {script['seed']}"]+[" ".join(act) for act in script["acts"]]
+            opts.append({"id":str(i),"text":f"Film {i+1}","genre":script["genre"],"label":f"Film {i+1} · {script['genre']}","parts":parts,"labels":["Premise",*self.ACTS]})
         return opts
 
     def _score_round(self):
@@ -912,7 +944,7 @@ class AbsoluteCinemaGame(_BasePartyMode):
         if self.phase==Phase.VOTING:
             lines=[]
             for i,script in enumerate(self.scripts):
-                lines.append(f"Film {i+1}. {script['seed']}")
+                lines.append(f"Film {i+1}. A {script['genre']}. {script['seed']}")
                 for j,act in enumerate(script["acts"]):
                     lines.append(self.ACTS[j]+".")
                     lines.extend(act)

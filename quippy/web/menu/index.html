@@ -58,15 +58,14 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
 <body>
 <main class="wrap anim-pop">
   <header class="hero">
-    <div class="hero-kicker eyebrow">THE PARTY STARTS HERE</div>
+    
     <h1><span class="brandmark">QUIPPY</span></h1>
-    <p class="tagline">Bad jokes. Great company. Questionable decisions.<br>No downloads, no accounts — just bring your phone.</p>
+    <p class="tagline">One room. A whole party game collection.<br>Play with your phones — no downloads or accounts.</p>
   </header>
 
   <section class="cards">
     <div class="card menu-card">
       <div class="stack">
-        <span class="section-number" aria-hidden="true">01</span>
         <h2>I'm playing.</h2>
         <p>Playing on your phone or browser? Enter the 4-letter room code from the TV screen.</p>
         <input id="joinCode" maxlength="6" aria-label="Room code" placeholder="ABCD" autocomplete="off" style="text-transform:uppercase;text-align:center;">
@@ -79,9 +78,8 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
 
     <div class="card menu-card host-card">
       <div class="stack">
-        <span class="section-number" aria-hidden="true">02</span>
         <h2>I'm hosting.</h2>
-        <p>Start a new room, manage players and prompts from your Host Dashboard, and launch the TV Presentation.</p>
+        <p>Pick a game, invite your friends, and launch the shared TV board.</p>
         <p id="chosenMode" aria-live="polite"><strong>Classic Quippy</strong> — the original comedy showdown.</p>
         <select id="modeSelect" aria-label="Game mode" hidden><option value="classic">Classic Quippy</option></select>
       </div>
@@ -101,7 +99,7 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
     </div>
   </section>
 
-  <section class="card" id="gameGallerySection"><div class="eyebrow">THE QUIPPY COLLECTION</div><h2 style="margin:8px 0">Pick your show.</h2><p style="color:var(--ink-muted)">Choose a game below, then create your room.</p><div id="modeGallery" class="mode-gallery" aria-label="Choose a game"></div>
+  <section class="card" id="gameGallerySection"><div class="eyebrow">THE QUIPPY COLLECTION</div><h2 style="margin:8px 0">Pick a game.</h2><p style="color:var(--ink-muted)">Browse comedy, creative, deduction, strategy and cooperative games.</p><div id="modeGallery" class="mode-gallery" aria-label="Choose a game"></div>
     <div id="classicSetup" class="classic-setup">
       <div class="eyebrow">CLASSIC QUIPPY · STEP 2</div><h3>Choose your prompt theme</h3><p>Play one theme or mix the whole collection. The rules stay the same.</p>
       <div id="packGallery" class="pack-gallery" aria-label="Prompt themes"></div>

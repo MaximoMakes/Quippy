@@ -146,3 +146,33 @@ Native audio is split into short, word-safe chunks and checked for likely early 
 The native service prefers the 18.2M reward-fine-tuned English model when the compact English baseline is configured, and falls back to the established model if the preferred worker cannot start. Set `QUIPPY_NATIVE_TTS_QUALITY_MODEL` to explicitly test another supported model or the baseline; `QUIPPY_NATIVE_TTS_FALLBACK_LANGUAGE` selects the final safety model. The 100M English model may exceed a 1 GB memory budget during loading or voice conditioning, so do not assume that unused CPU means it will fit. `QUIPPY_NATIVE_TTS_THREADS` can override the auto-selected one or two Rayon threads.
 
 Consented voice references are conditioned using a short, speech-dense excerpt and a separate, memory-guarded export process. Model-specific private speaker-state files are persisted next to the native binary (or `QUIPPY_NATIVE_VOICE_STATE_DIR`), capped at twelve files, and reused between restarts; the original recordings are untouched. If export fails, a shorter private temporary WAV is used. The health endpoint remains independent of voice availability; `/api/diagnostics` reports the actual active native model, thread count and memory guard measurements. No private voice samples or player dialogue are stored by the speaker-state cache.
+
+
+### Quippy party pack — action games
+
+Every existing game remains available. Six new games use server-validated, game-specific
+actions rather than text submissions or popularity votes. Filter the catalogue by genre
+or search by name, then use the same room and playlist system.
+
+| Game | Players | Core interaction |
+| --- | --- | --- |
+| Disaster Department | 3–8 | Five cooperative crises, private forecasts and persistent cash/safety/reputation |
+| Loose Ends | 3–10 | Share or withhold evidence, reconstruct a fictional suspect, motive and location |
+| The Deal Room | 3–10 | Persistent assets and cash, market events, private objectives, reciprocal trades and sealed bids |
+| Black Box | 2–12 | Public experiments, four tests per player, one hypothesis per machine |
+| Understaffed | 3–8 | Live kitchen, packing and dispatch handoffs, order queue and shared performance |
+| Hive Mind | 3–16 | Private decisions, hidden incentives and exact crowd-size predictions |
+
+Each has a dedicated action controller, TV board and theme. Cooperative games show
+team results instead of meaningless individual points. All action commands require the
+current phase serial and per-player revision. A disconnect cannot lock a team's only
+workstation; absent stations can be covered by teammates. Narration is informational,
+bounded to a short start hold, with no generated content required to resolve actions.
+The interactive game server stays single-process for authoritative room state; the separate
+native voice process uses both quota-permitted CPU threads, avoiding redundant model loads.
+
+Terrible Investments keeps its pitch/sabotage/rescue/investment format but carries
+company cash and company concepts between rounds, with operating costs, market changes
+and solvency bonuses. Absolute Cinema now assigns distinct genres and rotating director
+notes to the three collaboratively scripted films. These new mechanics are deterministic
+and do not need an LLM, GPU or additional Railway service.

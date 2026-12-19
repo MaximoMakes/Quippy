@@ -174,6 +174,14 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
   <button id="hostLobbyBtn" class="quiet" type="button">Back to Lobby</button>
 </main>
 
+<main id="screen-action" class="screen action-controller" hidden>
+  <div class="status-line"><span id="actionTag">CONTROLS</span><span id="actionTimer"></span></div>
+  <h2 id="actionTitle"></h2>
+  <p id="actionDescription"></p>
+  <div id="actionContent"></div>
+  <p id="actionFeedback" role="status" aria-live="polite"></p>
+</main>
+
 <main id="screen-hold" class="screen" hidden>
   <div class="pill" id="holdScorePill">0 pts</div>
   <div class="eyebrow">BACK TO THE BIG SCREEN</div><h2>Hang tight!</h2>
@@ -185,6 +193,7 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
 <script type="module">
 import { QuippySocket } from "/shared/quippy-ws.js";
 import { applyMode } from "/shared/mode-gallery.js";
+import { renderActionControls, setActionDisabled } from "/shared/action-board.js";
 
 const $ = (id) => document.getElementById(id);
 const controllerTheme = localStorage.getItem("quippy_controller_theme") || "comic";
@@ -201,6 +210,7 @@ let maxFinalPicks = 1;
 let finalBallotKey = "";
 let promptDraftKey = "";
 let promptRequest = null;
+let actionRequest=null, actionKey="", actionPendingSerial=null;
 let answerRequest = null, answerKey = "", voteRequest = null, modeVoteKey = "";
 
 function show(name) {
@@ -284,13 +294,25 @@ function connectSocket(roomCode, token) {
     onStatus: (st) => {
       $("connPill").textContent = st;
       if (st !== "connected") {
-        promptRequest = answerRequest = voteRequest = null;
+        promptRequest = answerRequest = voteRequest = actionRequest = null;
+        actionKey="";actionPendingSerial=null;
         $("sendPromptBtn").disabled = $("sendAnswerBtn").disabled = false;
         modeVoteKey="";
       }
     },
     onState: (s) => renderState(s),
     onAck: (ack) => {
+      if (actionRequest && ack.req_id === actionRequest) {
+        actionRequest=null;
+        if(!ack.ok){
+          actionKey="";actionPendingSerial=null;
+          $("actionFeedback").textContent=ack.error||"Action rejected. Try again.";
+          if(curState?.screen==="action")renderState(curState);
+        } else {
+          $("actionFeedback").textContent="Action received.";
+          // Wait for authoritative revision before allowing another action.
+        }
+      }
       if (ack.req_id === promptRequest) {
         promptRequest = null;
         $("sendPromptBtn").disabled = false;
@@ -330,11 +352,35 @@ function renderState(s) {
   $("bar").style.width = s.secs > 0 ? `${pct}%` : "0%";
   $("bar").classList.toggle("warn", s.secs > 0 && s.secs <= 5);
 
+  if (s.screen === "action") {
+    show("action");
+    const board=s.action||{};
+    if(s.phase!=="answering")$("actionFeedback").textContent="";
+    $("actionTag").textContent=s.mode?info[1]:"Game controls";
+    $("actionTimer").textContent=s.paused?"Paused":s.narrating?"Get ready":s.secs?s.secs+"s":"";
+    $("actionTitle").textContent=board.title||"Watch the board";
+    $("actionDescription").textContent=board.description||"";
+    const key=JSON.stringify([s.room,s.mode,s.phaseSerial,board]);
+    const serial=JSON.stringify([s.phaseSerial,board.revision]);
+    if(actionPendingSerial!==null&&serial!==actionPendingSerial){actionPendingSerial=null;actionRequest=null;$("actionFeedback").textContent="Action received.";}
+    const disabled=Boolean(actionRequest)||actionPendingSerial===serial||s.paused||s.narrating||s.phase!=="answering"||s.role!=="player";
+    if(key!==actionKey){
+      actionKey=key;
+      renderActionControls($("actionContent"),board,target=>{
+        if(actionRequest||actionPendingSerial===serial||curState?.paused||curState?.narrating)return;
+        haptic();
+        actionRequest=sock.send("action",{target,serial:s.phaseSerial,revision:board.revision});
+        if(actionRequest){actionPendingSerial=serial;setActionDisabled($("actionContent"),true);$("actionFeedback").textContent="Sending…";}
+      },disabled);
+    } else setActionDisabled($("actionContent"),disabled);
+    return;
+  }
   if (s.screen === "waiting") {
     show("waiting");
     $("whoPill").textContent = s.name;
+    $("waitDesc").textContent=s.gameInstructions||"Waiting for the host to start.";
     $("hostLobbyControls").hidden = !s.host;
-    $("roundsVal").textContent = `${s.rounds || 3} Rounds`;
+    $("roundsVal").textContent = (s.rounds || 3)+" Rounds";
 
     const prev = $("myAvatarPreview");
     prev.style.background = s.color || "var(--mint)";

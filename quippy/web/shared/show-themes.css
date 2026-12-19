@@ -115,3 +115,65 @@
 [data-game-mode][data-contrast="high"] body{background:#000!important}
 [data-game-mode][data-contrast="high"] .screen{background:#fff!important;color:#000!important}
 .relay-steps[hidden]{display:none}
+
+/* Action games have a legible instrument panel instead of a generic ballot. */
+[data-game-mode="disaster_department"]{--bg:#172322;--card:#243934;--card-border:#678376;--accent:#ffcc66;--mint:#a3e4c5;--paper:#e9f0e8;--ink:#fbf6e8;--show-accent:#db9134}
+[data-game-mode="loose_ends"]{--bg:#242026;--card:#40343d;--card-border:#927d76;--accent:#e5bf94;--mint:#d7d0a8;--paper:#f4eadc;--ink:#fff3e3;--show-accent:#9e544d}
+[data-game-mode="deal_room"]{--bg:#0e2529;--card:#193e40;--card-border:#488e7f;--accent:#f7dc88;--mint:#91e3bc;--paper:#e9f4ea;--ink:#edf8ee;--show-accent:#387c65}
+[data-game-mode="black_box"]{--bg:#13172c;--card:#29324e;--card-border:#7185bb;--accent:#9cd8ff;--mint:#a6f4d2;--paper:#e8edf9;--ink:#eff6ff;--show-accent:#5f7eb8}
+[data-game-mode="understaffed"]{--bg:#2a2021;--card:#4f332d;--card-border:#ae8270;--accent:#ffc571;--mint:#bdedbe;--paper:#fff0db;--ink:#fff5e5;--show-accent:#cb714b}
+[data-game-mode="hive_mind"]{--bg:#312749;--card:#48395d;--card-border:#9b86bd;--accent:#f1c9ff;--mint:#b8eadb;--paper:#f2e9f8;--ink:#fff1ff;--show-accent:#a578d5}
+[data-game-mode="disaster_department"] body{background:repeating-linear-gradient(90deg,#a8d9be08 0 1px,transparent 1px 32px),radial-gradient(ellipse at top,#365148,#172322 70%)}
+[data-game-mode="loose_ends"] body{background:radial-gradient(ellipse at top,#624948,#242026 75%)}
+[data-game-mode="deal_room"] body{background:linear-gradient(#76c4ac13 1px,transparent 1px) 0 0/28px 28px,linear-gradient(90deg,#76c4ac13 1px,transparent 1px) 0 0/28px 28px,#0e2529}
+[data-game-mode="black_box"] body{background:radial-gradient(ellipse at top,#374b7b,#13172c 66%)}
+[data-game-mode="understaffed"] body{background:repeating-linear-gradient(135deg,#ffc78e0b 0 18px,transparent 18px 36px),radial-gradient(ellipse at top,#72493b,#2a2021 70%)}
+[data-game-mode="hive_mind"] body{background:radial-gradient(ellipse at top left,#705387,#312749 70%)}
+.action-controller{max-width:620px!important;width:100%;margin-top:0!important}
+.action-controller h2,.action-show h1{font-family:system-ui,sans-serif!important;letter-spacing:-.035em;line-height:1.08;margin:0}
+.action-controller p{margin:0;line-height:1.45}
+.action-controller #actionContent{display:grid;gap:14px}
+.action-show{width:min(1180px,100%);margin:auto;display:grid;gap:18px;text-align:left}
+.action-show-heading{display:grid;gap:10px;text-align:center;padding:12px}
+.action-show-heading h1{font-size:clamp(2rem,4.5vw,4.4rem);color:var(--accent)}
+.action-show-heading p{font-size:clamp(1rem,1.6vw,1.4rem);margin:0}
+.action-meters,.action-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px}
+.action-meters:empty,.action-cards:empty{display:none}
+.action-meter,.action-card{border:1px solid var(--card-border);border-radius:9px;background:var(--card);color:var(--ink);padding:14px;min-width:0;overflow-wrap:anywhere}
+.action-meter{display:grid;gap:5px}
+.action-meter small,.action-status{font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;opacity:.85}
+.action-meter strong{font-size:clamp(1.1rem,2.6vw,2.3rem);font-variant-numeric:tabular-nums}
+.action-track{height:9px;background:#7775;border-radius:5px;overflow:hidden}
+.action-track i{height:100%;background:var(--mint);display:block;transition:width .2s ease}
+.action-track i.danger{background:#e85c4e}
+.action-card{display:grid;gap:6px;align-content:start}
+.action-card p{margin:0;line-height:1.35}
+.action-show .action-card{padding:18px;font-size:clamp(1rem,1.5vw,1.3rem)}
+.action-controller .action-meter,.action-controller .action-card{background:#ffffff78;padding:10px}
+.action-controller .action-meter strong{font-size:1.35rem}
+.action-controller .action-meters,.action-controller .action-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr))}
+.action-controller .action-card strong{font-size:.9rem}
+.action-controls{display:grid;gap:12px}
+.action-choice-group{display:grid;gap:8px}
+.action-choice-group h3{font-size:.9rem;margin:0}
+.action-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px}
+.action-button{width:100%;min-height:64px;display:grid;gap:4px;text-align:left;align-content:center;color:#1d2630!important;background:#fffdf5!important;border:2px solid #566b70!important;box-shadow:0 2px #566b70;font-size:.98rem}
+.action-button small{font-size:.76rem;line-height:1.2;color:#47565c;font-weight:600}
+.action-button:disabled{opacity:.48;box-shadow:none}
+.action-field{display:grid;gap:5px;font-size:.82rem;font-weight:750}
+.action-field select{width:100%;color:#222;background:#fff}
+.action-progress,.action-wait{font-weight:800;text-align:center;color:var(--ink-muted)}
+#actionFeedback{min-height:1.1em;font-size:.82rem;color:#40625d}
+[data-game-mode="black_box"] .action-show .action-card{border-radius:4px;border-left:5px solid var(--accent)}
+[data-game-mode="loose_ends"] .action-show .action-card{background:#e9d7bd;color:#332923;border:2px solid #ad896a}
+[data-game-mode="understaffed"] .action-show .action-card{background:#fff0d6;color:#39251c;border-top:6px dashed #d5a466}
+[data-game-mode="deal_room"] .action-show .action-meter{font-family:ui-monospace,monospace;color:#c2f4ca}
+[data-game-mode="disaster_department"] .action-show .action-meter{border:2px solid #e3b765}
+.mode-toolbar{grid-column:1/-1;display:grid;gap:10px;margin-bottom:4px;text-align:left}
+.mode-toolbar input{width:100%;max-width:420px;min-height:42px;font-size:.95rem}
+.mode-filters{display:flex;gap:6px;flex-wrap:wrap}
+.mode-filter{padding:7px 12px!important;min-height:34px;background:#ffffff15!important;color:var(--ink)!important;border:1px solid var(--card-border)!important;border-radius:7px!important;font-size:.8rem;box-shadow:none!important}
+.mode-filter[aria-pressed="true"]{color:#1b2330!important;background:var(--accent)!important;font-weight:900}
+.mode-count{font-size:.8rem;color:var(--ink-muted)}
+.mode-tile[hidden]{display:none!important}
+.mode-tile .mode-genre{font-size:.7rem;letter-spacing:.05em;text-transform:uppercase;color:#5d536d;font-weight:900}
