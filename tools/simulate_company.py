@@ -5,7 +5,7 @@ import random
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 
-from quippy.core.games.company import Company, INCIDENTS, BY_ID, RESPONSES, resolve_company, plans
+from quippy.core.games.company import Company, INCIDENTS, BY_ID, RESPONSES, resolve_company, plans, delayed_report
 from quippy.core.modes_action import DisasterDepartmentGame
 from quippy.core.clock import FakeClock
 from quippy.core.types import Phase
@@ -38,7 +38,11 @@ def run_case(spec):
     deck=random.Random(seed).sample(INCIDENTS,5)
     state=Company()
     decisive=""
+    consequences={}
     for i,incident in enumerate(deck):
+        if i in consequences:
+            label,impact=consequences[i]
+            incident=(incident[0],label,incident[2],impact)
         if policy=="forecast-aware":
             # Only current report, current balance and next known obligations.
             def value(p):
@@ -58,6 +62,8 @@ def run_case(spec):
             priority=i%4
             ranked=sorted(plans(proposals),key=lambda p:(-sum(counts[x] for x in p),sum(BY_ID[x].tokens for x in p),tuple(sorted((BY_ID[x].role-priority)%4 for x in p)),p))
             plan=ranked[0]
+        report=delayed_report(i+1,plan)
+        if report:consequences[i+3]=report
         old=state.failures
         state,_=resolve_company(state,plan,incident,final=i==4)
         if state.failures>old and not decisive:decisive=incident[0]

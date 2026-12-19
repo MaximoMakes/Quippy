@@ -70,6 +70,15 @@ export function mountGallery(root,select,modes,onChoose){
   const detail=document.createElement("span");detail.textContent=MODE_ART[m.id]?desc:m.description||desc;
   const count=document.createElement("small");const preview=m.rulesets?.find(r=>r.id==="7.0-preview");
   count.textContent=(m.min_players||3)+"–"+(m.max_players||64)+" players"+(preview?" · 7.0 preview available":"");
+  if(preview){
+    const showPreview=()=>{
+      detail.textContent=preview.description;
+      count.textContent="Preview · "+preview.min_players+"–"+preview.max_players+" players · "+preview.duration;
+    };
+    const original=[detail.textContent,count.textContent];
+    button.addEventListener("focus",showPreview);
+    button.addEventListener("blur",()=>{[detail.textContent,count.textContent]=original});
+  }
   const genre=document.createElement("small");genre.className="mode-genre";genre.textContent=button.dataset.genre;info.append(genre,h,detail,count);button.append(art,info);
   button.onclick=()=>{select.value=m.id;syncGallery(root,m.id);onChoose?.(m.id);};
   root.append(button);

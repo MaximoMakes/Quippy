@@ -13,9 +13,10 @@ export class HighlightReel {
     const m=s.matchup;
     if(m) this.frames.push({title:m.prompt,lines:[m.a,m.b].filter(Boolean)});
     else if(s.bestQuip) this.frames.push({title:s.bestQuip.prompt,lines:[s.bestQuip.answer]});
+    else if(s.actionBoard?.caption&&s.allowCapture)this.frames.push({title:s.resultTitle,lines:[s.actionBoard.caption]});
     else if(s.extraMode)this.frames.push({title:s.resultTitle||s.prompt,lines:(s.results||[]).map(e=>e.parts?.join(" | ")||e.text).filter(Boolean)});
     else this.frames.push({title:s.finalPrompt,lines:(s.finalEntries||[]).map(e=>e.text)});
-    if(this.frames.length>30)this.frames.shift();
+    if(this.frames.length>(s.allowCapture?60:30))this.frames.shift();
   }
   clip(buf,type,text){
     if(!(buf instanceof ArrayBuffer)||buf.byteLength>2*1024*1024)return;

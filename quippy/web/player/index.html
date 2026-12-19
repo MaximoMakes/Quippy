@@ -363,13 +363,13 @@ function renderState(s) {
     const key=JSON.stringify([s.room,s.mode,s.phaseSerial,board]);
     const serial=JSON.stringify([s.phaseSerial,board.revision]);
     if(actionPendingSerial!==null&&serial!==actionPendingSerial){actionPendingSerial=null;actionRequest=null;$("actionFeedback").textContent="Action received.";}
-    const disabled=Boolean(actionRequest)||actionPendingSerial===serial||s.paused||s.narrating||s.phase!=="answering"||s.role!=="player";
+    const disabled=Boolean(actionRequest)||actionPendingSerial===serial||s.paused||s.narrating||s.phase!=="answering"||(s.role!=="player"&&!board.audience);
     if(key!==actionKey){
       actionKey=key;
-      renderActionControls($("actionContent"),board,target=>{
+      renderActionControls($("actionContent"),board,(target,extra)=>{
         if(actionRequest||actionPendingSerial===serial||curState?.paused||curState?.narrating)return;
         haptic();
-        actionRequest=sock.send("action",{target,serial:s.phaseSerial,revision:board.revision});
+        actionRequest=sock.send("action",{...extra,target,serial:s.phaseSerial,revision:board.revision});
         if(actionRequest){actionPendingSerial=serial;setActionDisabled($("actionContent"),true);$("actionFeedback").textContent="Sending…";}
       },disabled);
     } else setActionDisabled($("actionContent"),disabled);

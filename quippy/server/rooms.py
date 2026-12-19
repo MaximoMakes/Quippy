@@ -51,6 +51,7 @@ class RoomSession:
     custom_prompts: list[str] = field(default_factory=list)
     playlist: list[str] = field(default_factory=list)
     playlist_index: int = -1
+    highlights: list[str] = field(default_factory=list)
     sockets: dict[str, WebSocket] = field(default_factory=dict)  # token -> WebSocket
     admin_log: list[dict[str, Any]] = field(default_factory=list)
     broadcasting: bool = False
@@ -198,11 +199,27 @@ class RoomManager:
         room.playlist_index = -1
         return True,None
 
+    def playlist_issues(self,room,advance=False):
+        count=len(room.game.connected_players())
+        problems=[]
+        for entry in room.playlist[max(0,room.playlist_index+int(advance)):]:
+            mode,_,rule=entry.partition("@")
+            cls=self.registry.get(mode,rule or "original")
+            if not cls:
+                problems.append(f"{mode} unavailable")
+            elif count and not cls.min_players<=count<=cls.max_players:
+                problems.append(f"{cls.display_name} needs {cls.min_players}–{cls.max_players} connected players")
+            elif len(room.game.players)>cls.max_players:
+                problems.append(f"{cls.display_name} has only {cls.max_players} seats including disconnected players")
+        return problems
+
     def advance_playlist(self, room: RoomSession) -> tuple[bool,str|None]:
         if room.game.get_phase() not in (Phase.LOBBY,Phase.WINNER_CELEBRATION):
             return False,"Finish the game before advancing the playlist."
         if not room.playlist or room.playlist_index+1 >= len(room.playlist):
             return False,"Playlist complete."
+        issues=self.playlist_issues(room,advance=True)
+        if issues:return False," · ".join(issues)
         idx=room.playlist_index+1
         mode,_,ruleset=room.playlist[idx].partition("@")
         cls=self.registry.get(mode,ruleset or "original")
@@ -212,6 +229,13 @@ class RoomManager:
         if len(room.game.players)>cls.max_players:
             return False,"Remove disconnected players in the lobby before switching."
         if room.game.get_phase()==Phase.WINNER_CELEBRATION:
+            if getattr(room.game,"ruleset","original")=="7.0-preview":
+                highlight=room.game.result_title
+                mode_id=room.game.mode_id
+                if mode_id=="understaffed":highlight=f"{room.game.total_recovered} rescued orders"
+                elif mode_id=="absolute_cinema":highlight=f"{len(room.game.awards)} audience awards"
+                elif mode_id=="deal_room":highlight=f"{len(room.game.log)} completed contracts"
+                room.highlights=(room.highlights+[room.game.display_name+" · "+highlight])[-12:]
             result=room.game.handle_host_command("__host__","return_lobby",{})
             if not result.ok:
                 return False,result.error
@@ -262,6 +286,8 @@ class RoomManager:
                 d["packs"].append({"id":"__room_custom__","name":"Workshop pack","active":len(room.custom_prompts)})
             d["playlist"] = list(room.playlist)
             d["playlistIndex"] = room.playlist_index
+            d["playlistIssues"] = self.playlist_issues(room,advance=True)
+            d["highlights"] = list(room.highlights)
             d["modes"] = self.registry.list_modes()
             d["ruleset"] = getattr(room.game, "ruleset", "original")
             d["activeModifiers"] = list(room.active_modifiers)
@@ -371,6 +397,9 @@ class RoomManager:
             if cmd_type == "set_custom_prompts":
                 ok,err=self.set_custom_prompts(room,payload.get("prompts"))
                 return ok,err,None if ok else "PACK_ERROR"
+            if cmd_type=="start" and room.playlist_index>=0:
+                issues=self.playlist_issues(room)
+                if issues:return False," · ".join(issues),"PLAYLIST_SIZE"
             if cmd_type == "set_playlist":
                 ok,err=self.set_playlist(room,payload.get("modes"))
                 return ok,err,None if ok else "PLAYLIST_ERROR"

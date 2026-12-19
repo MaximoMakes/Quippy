@@ -218,7 +218,7 @@ const commentary = new ShowCommentary();
 const audio = new QuippyAudio({
   onSubtitle: txt => { $("subtitleBar").textContent = txt; },
   onClip: (buf,type) => {
-    if ($("captureReel").checked && lastState && ["voting","reveal","final_voting","final_reveal","best_quip"].includes(lastState.phase)) {
+    if ($("captureReel").checked && lastState && lastState.allowCapture!==false && ["voting","reveal","final_voting","final_reveal","best_quip"].includes(lastState.phase)) {
       reel.clip(buf,type,$("subtitleBar").textContent);
       $("saveReelBtn").disabled = !reel.clips.length;
     }
@@ -368,7 +368,21 @@ function maybeNarrateAnswers(s) {
   if (!audio.enabled || audio.muted) return;
   const key = [s.room,s.mode,s.phaseSerial ?? [s.phase,s.roundNum,s.matchup?.index].join(":")].join(":");
   if (key === lastNarratedKey) return;
+  const fresh = lastNarratedKey!=="";
   lastNarratedKey = key;
+  if(fresh && !s.paused && s.ruleset==="7.0-preview"){
+    if(s.actionBoard?.band){
+      const notes=[262,330,392,523,659,784];
+      s.actionBoard.band.forEach((times,i)=>times.forEach(at=>{
+        setTimeout(()=>{
+          if(lastNarratedKey===key&&!lastState?.paused)audio.playTone(notes[i%notes.length],.23,"sine",.09);
+        },Math.min(3900,at/3));
+      }));
+    }
+    if(s.mode==="absolute_cinema"&&s.actionBoard?.caption)audio.playTone(135,.06,"square",.09);
+    if(s.mode==="understaffed"&&s.phase==="answering")audio.playTone(1450,.14,"sawtooth",.05);
+    if(s.mode==="disaster_department"&&s.phase==="reveal")audio.playTone(245,.32,"triangle",.17);
+  }
   const lines = [];
   if(s.extraMode && audio.readAnswersEnabled) {
     lines.push(...(s.narrationLines||[]));
@@ -401,10 +415,20 @@ function maybeNarrateAnswers(s) {
 }
 
 function render(s, joinUrl) {
+  if(s.allowCapture===false || (lastState?.mode==="absolute_cinema" && lastState.mode!==s.mode)){
+    reel.clear();
+    $("saveReelBtn").disabled=true;
+    $("captureReel").checked=false;
+  }
+  $("captureReel").disabled=s.allowCapture===false;
+  $("captureReel").title=s.allowCapture===false?"All film contributors must opt in during casting.":"";
   lastState = s;
   const mode=applyMode(s.mode);
   $("showModeLabel").textContent=s.mode==="classic"?"":mode[0];
-  if ($("captureReel").checked) reel.observe(s);
+  if ($("captureReel").checked){
+    reel.observe(s);
+    if(s.allowCapture&&reel.frames.length)$("saveReelBtn").disabled=false;
+  }
   audio.allowBrowserFallback=Boolean(s.extraMode);
   audio.onPhaseChange(s.phase, { landslide: s.matchup?.landslide, managed: true });
   maybeNarrateAnswers(s);

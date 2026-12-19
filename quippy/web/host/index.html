@@ -138,7 +138,7 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
     <p>Queue show modes; advance after the game without making a new room.</p>
     <select id="playlistMode"><option value="classic">Classic</option><option value="player_prompts">Player Prompts</option><option value="court_of_quippy">Court</option><option value="context_collapse">Context Collapse</option><option value="quippy_news">News Network</option></select>
     <div class="row"><button id="playlistAdd" class="quiet">Add</button><button id="playlistSave">Save Queue</button><button id="playlistClear" class="quiet">Clear</button><button id="previewQueue" class="quiet">7.0 trial playlist</button></div>
-    <p id="playlistList"></p><button id="playlistNext">Next Playlist Game</button><p id="playlistStatus"></p>
+    <label>Party night <select id="partyNight"><option value="">Pick a preset</option></select></label><p id="playlistList"></p><button id="playlistNext">Next Playlist Game</button><p id="playlistStatus"></p>
   </section>
   <section class="card">
     <h3 style="margin-top:0"><span class="section-number" aria-hidden="true">04</span> Network Diagnostics</h3>
@@ -169,7 +169,35 @@ $("workshopApply").onclick=()=>{const prompts=workshopLines();if(!prompts.length
 $("workshopExport").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({name:"Quippy Workshop",prompts:workshopLines()},null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="quippy-pack.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $("workshopImport").onclick=()=>$("workshopFile").click();
 $("workshopFile").onchange=async e=>{const file=e.target.files?.[0];e.target.value="";if(!file)return;try{if(file.size>128000)throw Error("Pack too large.");const data=JSON.parse(await file.text());if(!Array.isArray(data.prompts)||data.prompts.length>200||data.prompts.some(x=>typeof x!=="string"||x.length>180))throw Error("Invalid prompt pack.");$("workshopText").value=data.prompts.join("\n");$("workshopStatus").textContent="Imported locally. Click Use Pack to apply.";}catch(err){$("workshopStatus").textContent=err.message;}};
-const drawQueue=()=>$("playlistList").textContent=queueDraft.join(" → ")||"Empty queue";
+const presets={
+ "Friendship Destroyer":["hive_mind","the_impostor","bluff_battle"],
+ "Corporate Failure":["terrible_investments","deal_room","disaster_department"],
+ "Creative Catastrophe":["doodle_duel","absolute_cinema","chain_reaction"],
+ "Big Brain":["black_box","loose_ends","certified_liar"],
+ "Absolute Mayhem":["understaffed","absolute_chaos","court_of_quippy"],
+ "Everyone Is an Idiot":["context_collapse","quippy_news","hive_mind"]
+};
+for(const title of Object.keys(presets))$("partyNight").add(new Option(title,title));
+$("partyNight").onchange=e=>{
+ if(presets[e.target.value])queueDraft=presets[e.target.value].map(id=>id+"@7.0-preview");
+ drawQueue();
+};
+function drawQueue(){
+ const list=$("playlistList");
+ list.replaceChildren();
+ if(!queueDraft.length)list.textContent="Empty queue";
+ queueDraft.forEach((value,index)=>{
+   const picker=$("playlistMode").cloneNode(true);
+   picker.removeAttribute("id");
+   picker.setAttribute("aria-label","Game "+(index+1));
+   picker.value=value;
+   picker.onchange=()=>{queueDraft[index]=picker.value;drawQueue()};
+   const drop=document.createElement("button");
+   drop.textContent="Remove";
+   drop.onclick=()=>{queueDraft.splice(index,1);drawQueue()};
+   list.append(picker,drop,document.createElement("br"));
+ });
+}
 $("playlistAdd").onclick=()=>{if(queueDraft.length<12)queueDraft.push($("playlistMode").value);drawQueue();};
 $("previewQueue").onclick=()=>{queueDraft=["understaffed@7.0-preview","absolute_cinema@7.0-preview","disaster_department@7.0-preview"];drawQueue();};
 $("playlistClear").onclick=()=>{queueDraft=[];drawQueue();};
@@ -237,6 +265,7 @@ function render(s) {
       if(m.rulesets?.some(r=>r.id==="7.0-preview"))$("playlistMode").add(new Option(m.name+" (7.0 Preview)",m.id+"@7.0-preview"));
       $("modeSelect").add(new Option(m.name, m.id));
     }
+    queueDraft=[...(s.playlist||[])];drawQueue();
     mountGallery($("hostModeGallery"),$("modeSelect"),s.modes,id=>sock?.send("switch_mode",{mode:id}));
   }
   $("modeSelect").value = s.mode;
@@ -250,13 +279,24 @@ function render(s) {
   $("workshopStatus").textContent=s.activePack==="__room_custom__"?"Workshop pack active in this room.":"";
   $("playlistStatus").textContent=(s.playlist||[]).length?`Saved playlist: ${(s.playlist||[]).join(" → ")} · game ${(s.playlistIndex??-1)+1}/${s.playlist.length}`:"No saved playlist";
   $("playlistNext").disabled=!["lobby","winner_celebration"].includes(s.phase)||!s.playlist?.length||(s.playlistIndex??-1)+1>=s.playlist.length;
+  for(const opt of $("playlistMode").options){
+    const [id,rule="original"]=opt.value.split("@");
+    const mode=s.modes?.find(x=>x.id===id);
+    const bounds=mode?.rulesets?.find(x=>x.id===rule);
+    if(!bounds)continue;
+    const n=s.playerStatuses?.filter(p=>p.connected).length||0;
+    const fits=!n||(n>=bounds.min_players&&n<=bounds.max_players);
+    opt.text=mode.name+(rule==="original"?"":" · Preview")+(fits?"":" · needs "+bounds.min_players+"–"+bounds.max_players);
+  }
+  $("playlistStatus").textContent+=" · "+[...(s.playlistIssues||[]),...(s.highlights||[])].join(" · ");
+  if(s.playlistIssues?.length)$("playlistNext").disabled=true;
   const classic=s.mode==="classic";
   $("classicPackLabel").hidden=!classic;
   $("classicMatureLabel").hidden=!classic;
   $("packSelect").disabled=!classic||s.phase!=="lobby";
   $("matureToggle").disabled=!classic||s.phase!=="lobby";
   const connected=(s.playerStatuses||[]).filter(p=>p.connected).length;
-  const minimum=s.modes?.find(m=>m.id===s.mode)?.min_players||3;
+  const minimum=(s.ruleset==="7.0-preview"?preview?.min_players:s.modes?.find(m=>m.id===s.mode)?.min_players)||3;
   $("roomReady").textContent=s.phase==="lobby"?connected>=minimum?`Ready to start · ${connected} players connected`:`Waiting for ${minimum-connected} more player(s)`:"Game in progress";
   $("startBtn").disabled=s.phase!=="lobby"||connected<minimum;
 
