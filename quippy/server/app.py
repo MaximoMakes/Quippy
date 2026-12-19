@@ -20,6 +20,7 @@ from quippy.content.manager import ContentManager
 from quippy.core.modifiers import MODIFIERS
 from quippy.core.types import PlayerId, Role, SpectatorId
 from quippy.ai.provider import LocalVoiceTTSConfig, is_pocket_tts_ready, synthesize_speech
+from quippy.ai import native_voice
 from quippy.ai.remote import remote_config, remote_speech
 from quippy.storage.db import QuippyStorage
 from quippy.paths import package_dir, runtime_root, prepare_packs
@@ -337,7 +338,8 @@ def create_app(
             "voice_performance": voice_cache.snapshot(),
             "standard_audio": standard_audio.snapshot(),
             "process_cpu_average_cores": round((time.process_time()-boot_cpu)/max(.001,time.monotonic()-boot_wall),3),
-            "voice_threads": os.environ.get("QUIPPY_TTS_THREADS","auto"),
+            "voice_threads": native_voice._native_threads() if native_voice.configured() else os.environ.get("QUIPPY_TTS_THREADS","auto"),
+            "native_voice": native_voice.snapshot() if native_voice.configured() else None,
             "voice_backend": "remote" if remote_config() else "pocket-tts-native" if os.environ.get("QUIPPY_NATIVE_TTS_PATH") else "pocket-tts",
             "process_rss_mb": process_rss_mb(),
             "lan_security_note": "LAN HTTP sessions do not provide transport encryption; deploy behind TLS (Render/Fly/Railway/reverse proxy) for public internet hosting.",
@@ -514,6 +516,7 @@ def create_app(
                 "text": req.text,
             }),
             media_type="application/json",
+            headers={"Cache-Control":"no-store","X-Quippy-Voice-Cache":"fallback"},
         )
 
     @app.get("/api/stats")

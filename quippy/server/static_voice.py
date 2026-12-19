@@ -7,7 +7,7 @@ import threading
 import wave
 from pathlib import Path
 from importlib.metadata import version, PackageNotFoundError
-from quippy.ai import provider
+from quippy.ai import provider, native_voice
 from .narrator_lines import NARRATOR_LINES, REACTIONS
 from .voice_cache import speech_text
 
@@ -30,7 +30,7 @@ class StaticVoice:
         self.hits = self.writes = self.misses = 0
         self.lock = threading.Lock()
         self.enabled = os.environ.get("QUIPPY_STATIC_VOICE","1") != "0"
-        self.revision = hashlib.sha256(Path(provider.__file__).read_bytes()).hexdigest()
+        self.revision = hashlib.sha256(Path(provider.__file__).read_bytes()+Path(native_voice.__file__).read_bytes()).hexdigest()
         try:
             self.model_version = version("pocket-tts")
         except PackageNotFoundError:
@@ -40,7 +40,8 @@ class StaticVoice:
         # Stable slots: new model/settings overwrite old recordings instead of growing disk usage.
         slot = voice+"_"+STATIC_SLOTS[voice][text]
         values = [self.revision,self.model_version,voice,text,str(provider._speech_temperature()),str(provider._speech_steps()),
-                  os.environ.get("QUIPPY_VOICE_CACHE_REVISION","1"), os.environ.get("QUIPPY_NATIVE_TTS_PATH",""), os.environ.get("QUIPPY_NATIVE_TTS_LANGUAGE","")]
+                  os.environ.get("QUIPPY_VOICE_CACHE_REVISION","1"), os.environ.get("QUIPPY_NATIVE_TTS_PATH",""), os.environ.get("QUIPPY_NATIVE_TTS_LANGUAGE",""), os.environ.get("QUIPPY_NATIVE_TTS_QUALITY_MODEL",""),
+                  os.environ.get("QUIPPY_NATIVE_TTS_FALLBACK_LANGUAGE","")]
         if voice == "custom" or voice in provider.REFERENCE_NARRATORS:
             path=(provider.resolve_reference_voice_path(self.base_dir) or provider.resolve_voice_prompt_path(self.base_dir)) if voice == "custom" and os.environ.get("QUIPPY_NATIVE_TTS_PATH") else provider.resolve_voice_prompt_path(self.base_dir) if voice == "custom" else provider.resolve_narrator_reference(voice, self.base_dir)
             if path is not None:

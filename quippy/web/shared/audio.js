@@ -572,7 +572,7 @@ export class QuippyAudio {
     if (token !== this._speechSeqToken || this.muted || this.personality !== personality) return;
     const label = voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : voice === "rfk" ? "RFK Jr. (AI voice)" : "Markiplier (AI voice)";
     console.warn(label + " synthesis unavailable. Check the Quippy server and voice setup.");
-    if(this.allowBrowserFallback && "speechSynthesis" in window){
+    if("speechSynthesis" in window){
       this.onSubtitle(raw + " [device voice fallback]");
       await this._speakBrowser(spoken);
     } else this.onSubtitle(raw + " [" + label + " unavailable — check voice setup]");
@@ -654,7 +654,10 @@ export class QuippyAudio {
 
       if (token !== this._speechSeqToken) return;
       if (voice) {
-        if (line && this.personality === personality) this.onSubtitle(line + " [" + (voice === "custom" ? "My Voice" : voice === "quipity" ? "Quipity" : voice === "sidekick" ? "Sidekick" : voice === "rfk" ? "RFK Jr. (AI voice)" : "Markiplier (AI voice)") + " unavailable — check voice setup]");
+        if (line && this.personality === personality) {
+          this.onSubtitle(line + " [device voice fallback]");
+          await this._speakBrowser(line);
+        }
         return;
       }
       if (line) await this._speakBrowser(line);

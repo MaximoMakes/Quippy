@@ -363,6 +363,8 @@ def _native_speech(text, speaker):
         if audio and _native_clip_ok(audio[0], chunk):
             clips.append(audio[0])
             continue
+        if native_voice.backing_off():
+            return None
         _LOG.warning("Native narrator clip was incomplete or invalid; retrying once")
         audio = native_voice.synthesize(chunk, speaker)
         if not audio or not _native_clip_ok(audio[0], chunk):
