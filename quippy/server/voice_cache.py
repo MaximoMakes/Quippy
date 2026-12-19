@@ -41,6 +41,9 @@ def future_lines(game, duo_speaker: str | None = None) -> list[str]:
     if hasattr(game, "_narration_lines"):
         sequence=game._narration_lines() or []
         planned=[speech_text(line) for i,line in enumerate(sequence) if line and (not duo_speaker or duo_speaker==("sidekick" if i%2==0 else "quipity"))]
+        if game.mode_id=="quippy_news" and getattr(game,"ruleset","original")=="7.0-preview" and (not duo_speaker or duo_speaker=="sidekick"):
+            if phase=="answering":planned.extend(speech_text(x) for x in game.segments.values())
+            if phase=="reveal":planned.extend(speech_text(x) for _,x in game.on_air[game.index+1:])
         # Cinema's completed acts are already final; pre-render them quietly while the next act is written.
         if game.mode_id=="absolute_cinema" and getattr(game,"ruleset","original")=="7.0-preview":
             # Accepted film lines only, never an unsubmitted draft. Preview

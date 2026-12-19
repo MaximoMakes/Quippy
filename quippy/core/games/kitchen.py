@@ -27,6 +27,7 @@ class UnderstaffedPreview(PreviewGame):
     def setup(self):
         if self.round_num == 1:
             self.total_score = self.total_delivered = self.total_recovered = 0
+            self.upgrade = None
         self.roles = {pid: (i + self.round_num - 1) % 3 for i, pid in enumerate(self.round_players)}
         self.lanes = [[pid for pid in self.round_players if self.roles[pid] == r] for r in range(3)]
         self.routes = self.rng.sample(list(self.PLACES), 3)
@@ -36,7 +37,9 @@ class UnderstaffedPreview(PreviewGame):
         self.report = "All stations ready."
         self.change_done = False
         self.training = self.round_num == 1
-        self.express = self.round_num == 3
+        self.upgrade_vote = False
+        self.upgrade_picks = {}
+        self.express = self.round_num == 3 or self.upgrade == "Extra lift"
         self.pings = {}
         self.last_signal = {}
         self.stage_title = ("Guided opening", "Changed reservation", "Double booking")[self.round_num - 1]
@@ -96,6 +99,8 @@ class UnderstaffedPreview(PreviewGame):
                 "group": f"Ticket #{t['id']} · {self.STATIONS[t['stage']]}", "ticketId": t["id"], "ticketRevision": t["rev"]}
 
     def choices(self, pid):
+        if self.upgrade_vote:
+            return [] if pid in self.submissions else [option("upgrade:"+x,x,"Next shift") for x in ("Extra lift","Faster packing","Pantry display")]
         out = []
         for t in self._active(pid):
             if self.clock.now_ms() < t["ready_at"]:
@@ -121,7 +126,8 @@ class UnderstaffedPreview(PreviewGame):
                 for v in self.PLACES:
                     out.append(self._choice(t,"route",v,v,"Send order"))
                 if self.express:
-                    out.append(self._choice(t,"express","1","Use express lift","One guaranteed rush delivery"))
+                    for v in self.PLACES:
+                        out.append(self._choice(t,"express",v,"Express to "+v,"One lift · correct booking still required"))
         # The sender's private fact becomes a limited, persistent ticket note.
         # Only one note of each type per ticket; each lane has a signal action.
         for r,key,title in ((0,"event","Share event & dish"),(1,"recipe","Share pantry key"),(2,"seal","Share seal")):
@@ -133,6 +139,8 @@ class UnderstaffedPreview(PreviewGame):
         return out
 
     def take_action(self,pid,target):
+        if self.upgrade_vote:
+            self.submissions[pid]=target.split(":",1)[1]; return
         tid,rev,verb,val=target.split(":",3)
         t=self.tickets[int(tid)-1]
         dish,ingredients,container=self.RECIPES[t["dish"]]
@@ -142,6 +150,7 @@ class UnderstaffedPreview(PreviewGame):
                               "seal":self.seals[t["event"]]}[val]
             self.last_signal[pid]=self.clock.now_ms()
             self.pings[t["id"]]=(f"{self.STATIONS[self.roles[pid]]} sent a note",self.clock.now_ms()+4000)
+            return
         elif verb=="ingredient":
             t["ingredients"].append(val)
         elif verb=="undo":
@@ -169,7 +178,8 @@ class UnderstaffedPreview(PreviewGame):
             else:
                 self._return(t,0,"Wrong container or seal")
         elif verb in ("route","express"):
-            if verb=="express" or val==self.routes[t["event"]]:
+            if verb=="express":self.express=False
+            if val==self.routes[t["event"]]:
                 if verb=="express":self.express=False
                 t["stage"]=3
                 t["delivered_to"]=self.routes[t["event"]]
@@ -186,7 +196,7 @@ class UnderstaffedPreview(PreviewGame):
         t["mistakes"]+=1
         self.errors+=1
         t["stage"]=stage
-        t["ready_at"]=self.clock.now_ms()+1200
+        t["ready_at"]=self.clock.now_ms()+(300 if self.upgrade=="Faster packing" else 1200)
         t["container"]=None
         if stage==0:t["ingredients"]=[]
         self.report=f"#{t['id']} {reason}. Recover it for partial credit."
@@ -196,6 +206,7 @@ class UnderstaffedPreview(PreviewGame):
                 meter("Shift points",self.points),meter("Recoveries",self.recovered)]
 
     def private(self,pid):
+        if self.upgrade_vote:return dict(title=self.stage_title,description=self.report,meters=self._meters())
         rows=[]
         for r in range(3):
             for t in self._mine(pid,r):
@@ -206,6 +217,7 @@ class UnderstaffedPreview(PreviewGame):
                     fact=f"{dish} · {self.EVENTS[t['event']]}"+(" · RESERVATION CHANGED" if t["changed"] else "")
                     if t["stage"]==0:fact+=f" | Tray: {' → '.join(t['ingredients']) or 'empty'}"
                     if "recipe" in notes:fact+=" | Packing: "+notes["recipe"]
+                    elif self.upgrade=="Pantry display":fact+=" | Pantry display: "+ingredients[0]
                 elif r==1:
                     fact="Pantry: "+dish+" = "+" → ".join(ingredients)+f" · {container}"
                     if t["container"]:fact+=" | Selected: "+t["container"]
@@ -215,31 +227,62 @@ class UnderstaffedPreview(PreviewGame):
                     if "event" in notes:fact+=" | Kitchen: "+notes["event"]
                 status="YOUR NEXT TASK" if t in self._active(pid) else "Share this fact"
                 rows.append(card(f"#{t['id']} · {self.STATIONS[r]}",fact,status))
-        return dict(title=self.STATIONS[self.roles[pid]],description=("20-second practice: try the first open ticket; your progress carries into the shift. " if self.training else "")+"Your station’s facts are private. Send notes, talk, and hand off orders. A returned order is still worth points.",
+        return dict(title=self.STATIONS[self.roles[pid]],description=("20-second practice: try an open ticket. Scoring resets when service begins. " if self.training else "")+"Your station’s facts are private. Send notes, talk, and hand off orders. A returned order is still worth points.",
                     meters=self._meters(),cards=rows or [card("Waiting for handoff","A teammate has your next ticket.")])
 
     def public(self):
-        cards=[card(f"#{t['id']}"+(" · RUSH" if t["rush"] else ""),
+        cards=[card(f"#{t['id']}"+(" · RUSH" if t["rush"] and self._rush_remaining(t)>0 else ""),
                     ("Delivered" if t["stage"]==3 else self.STATIONS[t["stage"]])+
                     (" · RETURN" if t["mistakes"] and t["stage"]!=3 else "")+
                     (" · changed" if t["changed"] and t["stage"]!=3 else "")+
                     (f" · {self.pings[t['id']][0]}" if t["id"] in self.pings and self.clock.now_ms()<self.pings[t["id"]][1] else ""),
                     "✓" if t["stage"]==3 else f"Station {t['stage']+1}") for t in self.tickets]
         return dict(title=self.stage_title,description=self.report,meters=self._meters(),cards=cards,
-                    express=self.express, tickets=[dict(id=t["id"],stage=t["stage"],rush=t["rush"],returned=bool(t["mistakes"])) for t in self.tickets])
+                    express=self.express, tickets=[dict(id=t["id"],stage=t["stage"],rush=t["rush"] and self._rush_remaining(t)>0,rushSeconds=self._rush_remaining(t),returned=bool(t["mistakes"])) for t in self.tickets])
+
+    def _rush_remaining(self,t):
+        now=self.pause_began_ms if self.paused else self.clock.now_ms()
+        return max(0,(t["rush_deadline"]-now+999)//1000) if t["rush"] else 0
+
+    def handle_host_command(self,actor_id,cmd_type,payload):
+        delta=self.clock.now_ms()-self.pause_began_ms if cmd_type=="resume" and self.paused else 0
+        res=super().handle_host_command(actor_id,cmd_type,payload)
+        if res.ok and delta:
+            for t in getattr(self,"tickets",[]):
+                t["rush_deadline"]+=delta
+                if t["ready_at"]:t["ready_at"]+=delta
+        return res
 
     def finished(self):
+        if self.upgrade_vote:return super().finished()
         return self.delivered==len(self.tickets) or not self._writers()
 
     def finish_stage(self):
         if self.training:
             self.training=False
-            self.report="Full service is open! Warm-up orders and points carry forward."
+            self.points=self.delivered=self.recovered=self.errors=0
+            self.tickets=[]
+            self.pings={}
+            for pid in self.round_players:self._new_ticket(self.roles[pid],pid)
+            for _ in range(3):self._new_ticket(0)
+            self.report="Full service is open! Practice points reset."
             self._stage("Lunch rush", "Clear the rest of the ticket rail. Call out changed reservations!",self.action_ms)
+            return
+        if self.upgrade_vote:
+            from collections import Counter
+            tally=Counter(self.submissions.values())
+            self.upgrade=max(("Extra lift","Faster packing","Pantry display"),key=lambda x:tally[x])
+            self.upgrade_vote=False
+            self._finish("Shift complete",f"Next upgrade: {self.upgrade}. Total: {self.total_score} points.")
             return
         self.total_score+=self.points
         self.total_delivered+=self.delivered
         self.total_recovered+=self.recovered
         goal=len(self.round_players)+1
+        if self.round_num<self.total_rounds:
+            self.upgrade_vote=True
+            self.report=f"{self.delivered} deliveries · {self.points} points. Choose the upgrade for next shift."
+            self._stage("Upgrade the restaurant","Invest the shift's earnings in one improvement.",12_000)
+            return
         self._finish("Shift complete" if self.delivered>=goal else "Service survived",
                      f"Shift: {self.delivered}/{goal} target · {self.points} points. Total: {self.total_delivered} orders, {self.total_recovered} rescues, {self.total_score} points.")

@@ -265,10 +265,41 @@ ctx.lineCap = "round";
 ctx.strokeStyle = "#1d1240";
 let drawing = false;
 const point = e => { const r=canvas.getBoundingClientRect(); return [(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height]; };
-canvas.addEventListener("pointerdown", e => { drawing=true; canvas.setPointerCapture(e.pointerId); ctx.beginPath(); const [x,y]=point(e); ctx.moveTo(x,y); ctx.lineTo(x+.01,y+.01); ctx.stroke(); });
-canvas.addEventListener("pointermove", e => { if(drawing){ctx.lineTo(...point(e));ctx.stroke();} });
-for(const evt of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(evt,()=>{drawing=false;});
-$("clearDoodleBtn").onclick = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
+let strokes=[],activePointer=null;
+const normalized=e=>point(e).map((v,i)=>Math.max(0,Math.min(1000,Math.round(v*1000/(i?canvas.height:canvas.width)))));
+function paintDraft(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const layers=[...curState.drawingLayers,strokes];
+  layers.forEach((paths,i)=>{
+    ctx.strokeStyle=i?"#ca4b10":"#1d1240";
+    for(const path of paths){
+      ctx.beginPath();
+      path.forEach(([x,y],n)=>{x*=canvas.width/1000;y*=canvas.height/1000;if(!n)ctx.moveTo(x+.01,y+.01);ctx.lineTo(x,y);});
+      ctx.stroke();
+    }
+  });
+  $("clearDoodleBtn").textContent="Undo · "+(curState.strokeLimit-strokes.length)+" strokes left";
+}
+canvas.addEventListener("pointerdown",e=>{
+  if(drawing||answerRequest||curState.drawingTask&&strokes.length>=curState.strokeLimit)return;
+  drawing=true;activePointer=e.pointerId;canvas.setPointerCapture(e.pointerId);
+  if(curState.drawingTask){strokes.push([normalized(e)]);paintDraft();return;}
+  ctx.beginPath();const [x,y]=point(e);ctx.moveTo(x,y);ctx.lineTo(x+.01,y+.01);ctx.stroke();
+});
+canvas.addEventListener("pointermove",e=>{
+  if(!drawing||e.pointerId!==activePointer)return;
+  if(curState.drawingTask){
+    const path=strokes.at(-1);
+    if(path.length===64)strokes[strokes.length-1]=path.filter((_,i)=>i%2===0);
+    strokes.at(-1).push(normalized(e));paintDraft();
+  }else{ctx.lineTo(...point(e));ctx.stroke();}
+});
+for(const evt of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(evt,e=>{if(activePointer===e.pointerId)drawing=false;});
+$("clearDoodleBtn").onclick=()=>{
+  drawing=false;
+  if(curState.drawingTask){strokes.pop();paintDraft();}
+  else ctx.clearRect(0,0,canvas.width,canvas.height);
+};
 
 const params = new URLSearchParams(location.search);
 if (params.get("room")) $("roomInput").value = params.get("room").toUpperCase();
@@ -433,6 +464,8 @@ function renderState(s) {
       answerKey=key;answerRequest=null;$("sendAnswerBtn").disabled=false;
       $("answerInput").value=localStorage.getItem(draftKey(s))||"";
       ctx.clearRect(0,0,canvas.width,canvas.height);
+      strokes=[];drawing=false;ctx.strokeStyle="#1d1240";
+      if(s.drawingTask)paintDraft();else $("clearDoodleBtn").textContent="Clear";
       $("draftStatus").textContent="";
     }
     $("sendAnswerBtn").disabled=Boolean(answerRequest)||(s.mode==="breaking_news"&&s.narrating);
@@ -659,7 +692,8 @@ $("sendAnswerBtn").onclick = () => {
   haptic();
   $("draftStatus").textContent = "Pending...";
   const payload={serial:curState.phaseSerial, assignment:curState.assignment, prompt:curState.prompt||""};
-  if(curState.mode==="doodle_duel")payload.drawing=canvas.toDataURL("image/png");
+  if(curState.drawingTask)payload.strokes=strokes;
+  else if(curState.mode==="doodle_duel")payload.drawing=canvas.toDataURL("image/png");
   else {payload.text=$("answerInput").value.trim();if(!payload.text){$("draftStatus").textContent="Write an answer first";return;}}
   answerRequest=sock.send("answer",payload);
   $("sendAnswerBtn").disabled=Boolean(answerRequest);

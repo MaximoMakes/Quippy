@@ -194,3 +194,33 @@
 .action-reference { margin-top:1rem; }
 [data-kind] .action-button { min-height:48px; }
 @media(max-width:600px){.kitchen-rail{grid-template-columns:repeat(2,minmax(0,1fr));}.action-controls .action-options{gap:8px;}}
+
+.art-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1rem}
+.art-piece{margin:0;background:#fffaf0;color:#211741;padding:.6rem;border-radius:12px;box-shadow:0 6px 0 #17112455}
+.art-piece canvas{display:block;width:100%;background:white;aspect-ratio:3/2}
+.art-piece figcaption{font-weight:800;text-align:center;padding:.4rem}
+[data-kind="messages"] .action-card{background:#193e75;border-radius:22px 22px 22px 3px}
+[data-kind="messages"] .action-card:nth-child(even){background:#126454;border-radius:22px 22px 3px 22px}
+:is([data-kind="investigation"],[data-kind="alibi"],[data-kind="court"],[data-kind="trial"]) .action-card{background:#ffedc9;color:#2f2530;border-radius:3px;border-top:5px solid #ae493c}
+:is([data-kind="investigation"],[data-kind="alibi"],[data-kind="court"],[data-kind="trial"]) .action-card :is(p,small,strong){color:inherit}
+:is([data-kind="broadcast"],[data-kind="press"]) .action-card{background:#0b2855;border-radius:0;border-left:8px solid #ff4859}
+:is([data-kind="startup"],[data-kind="contracts"],[data-kind="confidence"]) .action-meter{background:#073f38;border:2px solid #77e3b9;font-variant-numeric:tabular-nums}
+[data-kind="bluff"] .action-card{background:#4e1648;border:2px solid #ffd693}
+[data-kind="arcade"] .action-button{border-radius:6px;box-shadow:0 5px 0 #391460}
+[data-kind="experiment"] .action-card{border:2px dashed #89e1f4;font-family:monospace}
+[data-kind="hive"] .action-track i{background:#ffc049}
+[data-kind="chain"] .action-card{border-left:7px solid #ffd260}
+.action-field select{max-width:100%}
+@media(prefers-reduced-motion:no-preference){
+.fresh-beat[data-kind] .action-card{animation:show-card .35s ease-out backwards}
+.fresh-beat[data-kind="bluff"] .action-card{animation:turn-card .6s ease-out}
+.fresh-beat[data-kind="cinema"] .cinema-shot{animation:open-cut .45s ease-out}
+.kitchen-ticket.arriving{animation:show-card .3s ease-out}
+.kitchen-ticket.returned{animation:return-slip 1.2s ease-out}
+.fresh-beat[data-kind="hive"] .action-track i{transform-origin:left;animation:fill-vote .65s ease-out}
+@keyframes show-card{from{transform:translateY(14px);opacity:.25}}
+@keyframes turn-card{from{transform:perspective(700px) rotateY(80deg)}}
+@keyframes open-cut{from{clip-path:inset(0 49%)}to{clip-path:inset(0)}}
+@keyframes return-slip{0%{transform:translateX(50%)}65%{transform:rotate(-5deg);background:#ffbdb2}100%{transform:none}}
+@keyframes fill-vote{from{transform:scaleX(0)}}
+}

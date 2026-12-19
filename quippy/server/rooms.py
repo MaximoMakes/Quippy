@@ -204,6 +204,13 @@ class RoomManager:
         if not room.playlist or room.playlist_index+1 >= len(room.playlist):
             return False,"Playlist complete."
         idx=room.playlist_index+1
+        count=len(room.game.connected_players())
+        if idx==0 and count:
+            for entry in room.playlist:
+                game_id,_,rule=entry.partition("@")
+                preview=self.registry.get(game_id,rule or "original")
+                if rule=="7.0-preview" and preview and not preview.min_players<=count<=preview.max_players:
+                    return False,f"{preview.display_name} requires {preview.min_players}–{preview.max_players} connected players."
         mode,_,ruleset=room.playlist[idx].partition("@")
         cls=self.registry.get(mode,ruleset or "original")
         count=len(room.game.connected_players())

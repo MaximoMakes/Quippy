@@ -42,6 +42,7 @@ class CinemaPreview(PreviewGame):
         self.beats=[]
         self.beat_index=-1
         self.awards=[]
+        self.objectives={p:self.rng.choice(("Make a harmless character suspicious","Give a prop unexpected importance","Introduce an awkward misunderstanding","Foreshadow the ending")) for p in self.order}
 
     def _assignment(self,pid):
         pos=self.order.index(pid)
@@ -52,8 +53,8 @@ class CinemaPreview(PreviewGame):
         if self.stage==0:return ("prop","setting","direction","sound")[slot]
         if self.stage==1:return ("line","setting","line","sound")[slot]
         if self.stage==2:return ("disruption","direction","setting","sound")[slot]
-        if self.stage==3:return ("line","direction","line","sound")[slot]
-        if self.stage==4:return ("line","callback","direction","shot")[slot]
+        if self.stage==3:return ("line","line","direction","line")[slot]
+        if self.stage==4:return ("line","callback","line","shot")[slot]
         return "award"
 
     def _line(self,pid,film,key,text):
@@ -108,7 +109,7 @@ class CinemaPreview(PreviewGame):
         if self.stage>=3:rows.append(card("Interruption",f["disruption"]))
         if self.stage>=4:rows.extend(card("Rescue",r["text"]) for r in f["rescue"])
         return dict(title=f"Film {film+1} · {self._job(pid).capitalize()}",description=self.prompt_text,
-                    cards=rows)
+                    cards=rows+[card("Your secret direction",self.objectives[pid])])
 
     def _answer_prompt(self,pid):
         if self.phase!=Phase.ANSWERING or self.stage not in (1,3,4) or pid not in self.round_players:return self.prompt_text
@@ -168,8 +169,14 @@ class CinemaPreview(PreviewGame):
                 sequences += [("Callback",callback,None)]
                 contributors=", ".join(dict.fromkeys(self.players[r["author"]].name for r in f["lines"] if r["author"])) or "The emergency writing crew"
                 sequences += [("Credits",contributors,None)]
+                for player in self.order[i::3]:
+                    sequences.append(("Secret direction",self.players[player].name+" · "+self.objectives[player],player))
+                # Preserve earlier creative decisions in the credits even if a later director revised them.
+                for r in f["lines"]:
+                    if r["author"] and r["kind"] not in ("opening","rescue","closing"):
+                        sequences.append(("Production note",f"{self.players[r['author']].name}: {r['kind']} — {r['text']}",r["author"]))
                 for j,(kind,line,author) in enumerate(sequences):
-                    self.beats.append(dict(id=f"{i}:{j}",film=i,kind=kind,text=line,author=author,ms=4000 if kind=="Credits" else min(10000,max(3500,len(line)*65))))
+                    self.beats.append(dict(id=f"{i}:{j}",film=i,kind=kind,text=line,author=author,ms=4000 if kind=="Credits" else min(18000,max(4200,1400+len(line)*85))))
             self.beat_index=0
             self._show_beat()
             return

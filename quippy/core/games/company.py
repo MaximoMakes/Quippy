@@ -108,7 +108,15 @@ class DisasterPreview(PreviewGame):
             self.deck=self.rng.sample(INCIDENTS,5)
             self.audit_available=True
             self.history=[]
+            self.business=self.rng.choice(("Budget airline","Luxury hotel","Amusement park","Discount space agency","Breath mint factory"))
         self.incident=self.deck[self.round_num-1]
+        if self.round_num>1:
+            name,secondary,shock,update=self.incident
+            prior=self.history[-1][1]
+            if "promise" in prior:secondary="Customers return to collect your previous promise."
+            elif "loan" in prior:secondary="The bank requests repayment of the bridge loan."
+            elif "patch" in prior:secondary="Last shift's temporary repair needs attention."
+            self.incident=(name,secondary,shock,update)
         self.roles={p:(i+self.round_num-1)%4 if len(self.round_players)>3 else (i+self.round_num-1)%3 for i,p in enumerate(self.round_players)}
         self.manager=self.round_players[(self.round_num-1)%len(self.round_players)]
         self.proposals={}
@@ -116,7 +124,7 @@ class DisasterPreview(PreviewGame):
         self.confirmed=None
         self.audit=False
         self.stage_title="Emergency briefing"
-        self.prompt_text=self.incident[0]
+        self.prompt_text=self.business+" · "+self.incident[0]
         self.ledger=[]
         self.selected=()
 
@@ -153,7 +161,7 @@ class DisasterPreview(PreviewGame):
             return opts
         if self.stage==3 and pid==self._manager() and self.confirmed is None:
             return [{**option("confirm:"+",".join(p)," + ".join(BY_ID[x].name for x in p) or "No response",
-                              f"{sum(BY_ID[x].tokens for x in p)}/3 tokens · "+fmt(self._preview(p))),"group":"Confirm a plan"} for p in self._ranked()[:12]]
+                              f"{sum(BY_ID[x].tokens for x in p)}/3 tokens · "+fmt(self._preview(p))),"group":"Confirm a plan"} for p in self._ranked()]
         return []
 
     def _preview(self,p):
@@ -186,7 +194,7 @@ class DisasterPreview(PreviewGame):
     def finish_stage(self):
         if self.stage==0:self._stage("Propose responses","Share forecasts and make a proposal. Nothing spends tokens yet.",20_000)
         elif self.stage==1:self._stage("New incident report","The secondary incident has changed the numbers. Revise your proposals or endorsements.",12_000)
-        elif self.stage==2:self._stage("Manager's decision","The manager chooses an affordable plan. On timeout, the most endorsed affordable plan wins.",5000)
+        elif self.stage==2:self._stage("Manager's decision","The manager chooses an affordable plan. On timeout, the most endorsed affordable plan wins.",15000)
         else:
             self.selected=self.confirmed if self.confirmed is not None else self._ranked()[0]
             prior_failures=self.company.failures
@@ -210,7 +218,7 @@ class DisasterPreview(PreviewGame):
         if roles==1:intel+=" Cash forecast: "+str(n[3][0])+" loss."
         if len(self.round_players)==3 and roles==0:intel+=" You also run Logistics."
         public=self.public()
-        return dict(title=ROLES[roles]+(" · Manager" if pid==self._manager() else ""),
+        return dict(title=ROLES[roles]+(" · Analyst" if self.round_players.index(pid)>=4 else "")+(" · Manager" if pid==self._manager() else ""),
                     description=intel,meters=self._meters(),cards=public["cards"]+
                     [card("Your proposal",BY_ID[self.proposals[pid]].name if pid in self.proposals else "None"),
                      card("Your endorsement",BY_ID[self.endorsements[pid]].name if pid in self.endorsements else "None")])

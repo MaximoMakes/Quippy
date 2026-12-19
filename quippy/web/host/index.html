@@ -137,7 +137,7 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
     <h3>Party Playlist</h3>
     <p>Queue show modes; advance after the game without making a new room.</p>
     <select id="playlistMode"><option value="classic">Classic</option><option value="player_prompts">Player Prompts</option><option value="court_of_quippy">Court</option><option value="context_collapse">Context Collapse</option><option value="quippy_news">News Network</option></select>
-    <div class="row"><button id="playlistAdd" class="quiet">Add</button><button id="playlistSave">Save Queue</button><button id="playlistClear" class="quiet">Clear</button><button id="previewQueue" class="quiet">7.0 trial playlist</button></div>
+    <div class="row"><button id="playlistAdd" class="quiet">Add</button><button id="playlistSave">Save Queue</button><button id="playlistClear" class="quiet">Clear</button><select id="partyNight" aria-label="Party night playlist"></select><button id="previewQueue" class="quiet">Load playlist</button></div>
     <p id="playlistList"></p><button id="playlistNext">Next Playlist Game</button><p id="playlistStatus"></p>
   </section>
   <section class="card">
@@ -171,7 +171,17 @@ $("workshopImport").onclick=()=>$("workshopFile").click();
 $("workshopFile").onchange=async e=>{const file=e.target.files?.[0];e.target.value="";if(!file)return;try{if(file.size>128000)throw Error("Pack too large.");const data=JSON.parse(await file.text());if(!Array.isArray(data.prompts)||data.prompts.length>200||data.prompts.some(x=>typeof x!=="string"||x.length>180))throw Error("Invalid prompt pack.");$("workshopText").value=data.prompts.join("\n");$("workshopStatus").textContent="Imported locally. Click Use Pack to apply.";}catch(err){$("workshopStatus").textContent=err.message;}};
 const drawQueue=()=>$("playlistList").textContent=queueDraft.join(" → ")||"Empty queue";
 $("playlistAdd").onclick=()=>{if(queueDraft.length<12)queueDraft.push($("playlistMode").value);drawQueue();};
-$("previewQueue").onclick=()=>{queueDraft=["understaffed@7.0-preview","absolute_cinema@7.0-preview","disaster_department@7.0-preview"];drawQueue();};
+const nights={
+ "Flagship trial":["understaffed","absolute_cinema","disaster_department"],
+ "Friendship Destroyer":["hive_mind","the_impostor","bluff_battle"],
+ "Corporate Failure":["terrible_investments","deal_room","disaster_department"],
+ "Creative Catastrophe":["doodle_duel","absolute_cinema","chain_reaction"],
+ "Big Brain":["black_box","loose_ends","certified_liar"],
+ "Absolute Mayhem":["understaffed","absolute_chaos","court_of_quippy"],
+ "Everyone Is an Idiot":["context_collapse","quippy_news","hive_mind"]
+};
+for(const name of Object.keys(nights))$("partyNight").add(new Option(name,name));
+$("previewQueue").onclick=()=>{queueDraft=nights[$("partyNight").value].map(id=>id+"@7.0-preview");drawQueue();};
 $("playlistClear").onclick=()=>{queueDraft=[];drawQueue();};
 $("playlistSave").onclick=()=>sock?.send("set_playlist",{modes:queueDraft});
 $("playlistNext").onclick=()=>sock?.send("advance_playlist",{});

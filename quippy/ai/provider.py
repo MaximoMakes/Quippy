@@ -309,7 +309,12 @@ def _native_clip_ok(wav: bytes, text: str) -> bool:
         window = max(1, rate // 20)
         active = sum(1 for i in range(0, len(pcm), window)
                      if max(abs(x) for x in pcm[i:i+window]) >= 180)
-        return active * .05 >= max(.10, minimum * .45)
+        if active * .05 < max(.10, minimum * .45):
+            return False
+        # Reject long internal dropouts and runaway loops, allowing natural pauses.
+        from .voice_quality import measure
+        stats = measure(wav)
+        return stats["gap"] < 2.5 and stats["seconds"] <= max(8, words*1.5+4, len(text)*.26)
     except (wave.Error, EOFError, ValueError, ZeroDivisionError):
         return False
 
@@ -537,7 +542,10 @@ def synthesize_speech(
         clean = prepare_spoken_text(text.strip()[:500])
         audio = _native_speech(clean, speaker) if clean and speaker else None
         if audio:
-            return (_shape_quipity(audio[0]), audio[1]) if voice == "quipity" else (_shape_reference_voice(audio[0], voice), audio[1])
+            if voice in REFERENCE_NARRATORS:
+                from .voice_quality import match_level
+                return match_level(_shape_reference_voice(audio[0], voice), speaker), audio[1]
+            return (_shape_quipity(audio[0]), audio[1]) if voice == "quipity" else audio
         # Never silently load PyTorch inside a constrained native deployment.
         return synthesize_voice_tts(text, config=config) if voice == "custom" else None
     pocket = synthesize_pocket_tts(text, base_dir=base_dir, voice=voice)
