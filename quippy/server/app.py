@@ -171,7 +171,8 @@ def create_app(
         # External endpoints may change voice/model independently; do not persist their output.
         return synth() if cfg.is_configured or remote_config() else standard_audio.render(voice,text,synth)
 
-    voice_cache = VoiceCache(render_voice, scoped_synth=lambda scope, text: render_voice(text, scope[-1]))
+    voice_cache = VoiceCache(render_voice, scoped_synth=lambda scope, text: render_voice(text, scope[-1]),
+                             max_bytes=96*1024*1024, max_jobs=160)
     voice_prefetch_enabled = os.environ.get("QUIPPY_VOICE_PREFETCH", "1") != "0"
 
     previous_voice_plan = None

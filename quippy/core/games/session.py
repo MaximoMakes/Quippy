@@ -45,6 +45,7 @@ class Session(PreviewGame):
     def setup(self):
         self.ids = self.round_players[:]
         self.points = Counter()
+        self.no_points = True
         self.tasks = {}
         self.rows = []
         self.art = None
@@ -149,6 +150,9 @@ class Session(PreviewGame):
         self.art = None
         self.rows = list(rows)
         if self.points:
+            self.no_points = False
+            for p in self.ids:
+                self.players[p].score += self.points[p] * 100
             self.rows.extend(
                 card(self.name(p), str(self.points[p]) + " points")
                 for p in sorted(self.ids, key=lambda p: -self.points[p])
@@ -156,4 +160,4 @@ class Session(PreviewGame):
         self._finish(title, note)
 
     def _narration_lines(self):
-        return [self.result_note] if self.phase == Phase.REVEAL else []
+        return [self.result_title, self.result_note] if self.phase == Phase.REVEAL else []
