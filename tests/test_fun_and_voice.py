@@ -39,3 +39,18 @@ class TestStudioScores(unittest.TestCase):
                     self.assertEqual(g.players[p].score, g.points[p] * 100)
                 self.assertEqual(g.no_points, not g.points)
                 print(cls.mode_id, "scored" if g.points else "team/no points")
+
+
+class TestPartyGames(unittest.TestCase):
+    def test_sweep_pays_bonus(self):
+        from tests.test_studio import StudioTests
+        from quippy.core.games.party import PettyCourt
+
+        g = StudioTests().game(PettyCourt, 4)
+        star = g.ids[0]
+        g.ballot({p: p for p in g.ids})
+        pick = next(k for k, v in g.labels.items() if v == star)
+        g.locked = {p: pick for p in g.ids if p != star}
+        g.crown()
+        self.assertEqual(g.points[star], 5)
+        self.assertEqual(g.players[star].score, 500)

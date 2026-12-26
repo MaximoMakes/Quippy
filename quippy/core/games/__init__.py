@@ -7,9 +7,10 @@ from .cinema import CinemaPreview
 from .social import Doodle, Hive, Chaos
 from .investigation import Alibi, Museum, Machine
 from .market import Deals, Startup
-from .performance import Court, Defendant, Chain
+from .performance import Chain
 from .deception import Context, Bluff, Claims
-from .broadcast import Bulletin, Press
+from .broadcast import Press
+from .party import CursedNews, PettyCourt, Mugshot
 
 STUDIO_MODES = (
     Doodle,
@@ -20,13 +21,13 @@ STUDIO_MODES = (
     Machine,
     Deals,
     Startup,
-    Court,
-    Defendant,
+    PettyCourt,
+    Mugshot,
     Chain,
     Context,
     Bluff,
     Claims,
-    Bulletin,
+    CursedNews,
     Press,
 )
 FLAGSHIPS = (UnderstaffedPreview, DisasterPreview, CinemaPreview)
