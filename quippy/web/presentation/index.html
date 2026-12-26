@@ -204,6 +204,7 @@ header .brandmark { color:#f4e8cb; text-shadow:3px 3px 0 #16121e; }
 <div class="subtitle-bar" id="subtitleBar" aria-live="polite"></div>
 
 <script type="module">
+import { floatReaction, celebrate } from "/shared/party-fx.js";
 import { QuippySocket } from "/shared/quippy-ws.js";
 import { QuippyAudio } from "/shared/audio.js";
 import { HighlightReel, ShowCommentary } from "/shared/show-extras.js";
@@ -351,9 +352,11 @@ async function boot() {
         audio.setVoiceSession(roomCode,presToken);
       }
       render(s, joinUrl);
+      celebrate(s);
     },
     onStatus: status => { if (status === "connected" && initializedVoice) audio._syncVoiceSession(); },
   });
+  ws.onReact = m => floatReaction(m.emoji, m.name);
   ws.connect();
 }
 

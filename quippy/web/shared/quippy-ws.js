@@ -32,7 +32,9 @@ export class QuippySocket {
     this.ws.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
-      if (msg.type === "state") {
+      if (msg.type === "react") {
+        this.onReact?.(msg);
+      } else if (msg.type === "state") {
         this.onState(msg.data);
       } else if (msg.type === "ack") {
         this.onAck(msg);

@@ -57,7 +57,7 @@ export function renderActionControls(root, board, submit, isDisabled) {
   const extra=board.kind==="studio"?studioInput(root,board):{};
   const actions=element("div","action-controls"),choices=board.choices||[];
   if(!choices.length) {
-    actions.append(element("p","action-wait","No action available. Watch the board for updates."));
+    actions.append(element("p","action-wait","Eyes on the TV!"));
   } else if(choices[0].fields?.length===3) {
     const picks=[];
     ["Suspect","Motive","Location"].forEach((label,i)=>{

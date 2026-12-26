@@ -154,7 +154,7 @@ class Session(PreviewGame):
             for p in self.ids:
                 self.players[p].score += self.points[p] * 100
             self.rows.extend(
-                card(self.name(p), str(self.points[p]) + " points")
+                card(self.name(p), f"{self.points[p]} point{'' if self.points[p] == 1 else 's'}")
                 for p in sorted(self.ids, key=lambda p: -self.points[p])
             )
         self._finish(title, note)

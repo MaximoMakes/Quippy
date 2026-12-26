@@ -10,6 +10,12 @@ class Contest(Session):
     def audience_menu(self):
         return ()
 
+    def private(self, p):
+        out = super().private(p)
+        if self.stage_title == "Vote" and out.get("choices") and not out["cards"][0].get("art"):
+            out["cards"] = []  # The buttons already show every entry.
+        return out
+
     def ballot(self, entries, art=False):
         self.entries = list(entries.items())
         self.rng.shuffle(self.entries)
@@ -35,8 +41,11 @@ class Contest(Session):
         if sweep:
             self.points[best] += 2
         value = dict(self.entries)[best]
-        line = f"{self.name(best)}: {value}" if isinstance(value, str) else f"{self.name(best)} drew it."
-        self.done("TOTAL WIPEOUT!" if sweep else "We have a winner!", line)
+        line = value if isinstance(value, str) else f"{self.name(best)} drew it."
+        if isinstance(value, str) and self.mode_id != "court_of_quippy":
+            line = f"{self.name(best)}: {value}"
+        rows = [] if isinstance(value, str) else [dict(card("Winning sketch", self.name(best)), art=[value, []])]
+        self.done("TOTAL WIPEOUT!" if sweep else "We have a winner!", line, rows)
 
     def written(self, fallback):
         # Missing answers get a stock line so a slow phone never stalls the joke.
