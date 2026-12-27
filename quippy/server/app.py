@@ -171,7 +171,8 @@ def create_app(
         # External endpoints may change voice/model independently; do not persist their output.
         return synth() if cfg.is_configured or remote_config() else standard_audio.render(voice,text,synth)
 
-    voice_cache = VoiceCache(render_voice, scoped_synth=lambda scope, text: render_voice(text, scope[-1]))
+    voice_cache = VoiceCache(render_voice, scoped_synth=lambda scope, text: render_voice(text, scope[-1]),
+                             max_bytes=96*1024*1024, max_jobs=160)
     voice_prefetch_enabled = os.environ.get("QUIPPY_VOICE_PREFETCH", "1") != "0"
 
     previous_voice_plan = None
@@ -577,6 +578,18 @@ def create_app(
                     continue
 
                 payload = msg.get("payload") if isinstance(msg.get("payload"), dict) else msg
+                if msg_type == "react":
+                    # Cosmetic only: relayed to the TV, never touches game state.
+                    emoji = payload.get("emoji")
+                    if st.role in (Role.PLAYER, Role.SPECTATOR) and emoji in ("😂", "🔥", "💀", "👏", "🍅"):
+                        who = (room.game.players if st.role == Role.PLAYER else room.game.spectators).get(st.actor_id)
+                        screen = room.sockets.get(room.presentation_token)
+                        if who and screen:
+                            try:
+                                await screen.send_json({"v": 1, "type": "react", "emoji": emoji, "name": who.name})
+                            except Exception:
+                                pass
+                    continue
                 ok, err, code = manager.handle_ws_command(room, st, msg_type, payload)
                 await websocket.send_json(
                     {

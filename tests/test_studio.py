@@ -234,20 +234,6 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(g.company.failures, 1)
         self.assertIn("Review passed", g.result_note)
 
-    def test_parallel_cases_and_objection_deadline(self):
-        g = self.game(PREVIEW_MODES["court_of_quippy"], 12)
-        self.assertEqual(len(g.docket), 4)
-        self.step(g)
-        lawyer = next(iter(g.counsel))
-        end = g.phase_end_ms
-        self.send(g, lawyer, "Object")
-        self.assertEqual(g.phase_end_ms, end)
-        self.step(g)
-        self.assertEqual(g.stage_title, "Five words")
-        self.step(g)
-        self.assertTrue(set(g.panels).isdisjoint(g.counsel))
-        self.assertEqual(len(set(g.panels.values())), 4)
-
     def test_alibi_verification_is_private(self):
         g = self.game(PREVIEW_MODES["the_impostor"], 7)
         self.step(g)

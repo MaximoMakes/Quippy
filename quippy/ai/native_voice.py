@@ -412,8 +412,9 @@ def synthesize(text, speaker):
     if not speaker:
         return None
     with _LOCK:
+        # A short recovery pause beats switching to a robot voice mid-game.
         if backing_off():
-            return None
+            time.sleep(max(0.0,_BACKOFF_UNTIL-time.monotonic()))
         models=_models()
         for model in models:
             if model in _FAILED_MODELS:

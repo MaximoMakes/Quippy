@@ -132,7 +132,7 @@ For offline pre-generation, run `python -m tools.prewarm_voice --dir /path/to/da
 - **Chain Reaction** – a blind four-stage story relay; only the preceding beat is visible until the completed-story ballot (4–8 players).
 
 Each has its own controller and presentation theme, and can be added to a host playlist.
-The **Markiplier** and **RFK Jr.** selections are synthetic game-narrator voices made from user-authorized reference excerpts, not recordings of new dialogue or endorsements. The existing Pocket TTS model caches their reference states separately on demand; anonymous requests for either named voice are rejected. The source excerpts are intentionally not checked into the public repository; the production deployment uses private server configuration. Optional administrator overrides: `QUIPPY_GAMER_REFERENCE_PATH` and `QUIPPY_RFK_REFERENCE_PATH`.
+Cloned voices of real people are not offered as narrators. Use the stock narrators or record your own voice.
 
 For memory-constrained Railway deployments, `python tools/install_native_voice.py` installs a checksum-verified upstream native CPU executable. Set `QUIPPY_NATIVE_TTS_PATH=.quippy-native/pocket-tts` to use a private, persistent, quantized speech process instead of loading PyTorch into the web server. The Railway service may set `QUIPPY_NATIVE_TTS_INSTALL=1` and a path on its persistent volume to install once on demand. This is optional locally. The process auto-detects the CPU quota and uses up to two Rayon threads, repairs streaming WAV lengths, and stops if non-reclaimable container memory gets too high. Unavailable speech falls back to a clearly labeled browser voice without restarting the game server.
 

@@ -26,7 +26,7 @@ class TestNarratorPresets(unittest.TestCase):
             refs = {name: Path(folder) / (name + ".wav") for name in ("gamer", "rfk")}
             for ref in refs.values():
                 ref.write_bytes(provider._pcm_to_wav_bytes([0.1] * 24000))
-            with patch.dict(sys.modules, {"pocket_tts": fake}), patch.dict(provider._POCKET_CACHE, {"model": None, "state_path": None, "voice_state": None, "preset_states": {}}), patch.dict("os.environ", {"QUIPPY_GAMER_REFERENCE_PATH": str(refs["gamer"]), "QUIPPY_RFK_REFERENCE_PATH": str(refs["rfk"])}):
+            with patch.dict(provider.REFERENCE_NARRATORS, {"gamer": "gamer.wav", "rfk": "rfk.wav"}), patch.dict(sys.modules, {"pocket_tts": fake}), patch.dict(provider._POCKET_CACHE, {"model": None, "state_path": None, "voice_state": None, "preset_states": {}}), patch.dict("os.environ", {"QUIPPY_GAMER_REFERENCE_PATH": str(refs["gamer"]), "QUIPPY_RFK_REFERENCE_PATH": str(refs["rfk"])}):
                 self.assertTrue(provider.synthesize_speech("first", voice="gamer")[0].startswith(b"RIFF"))
                 self.assertTrue(provider.synthesize_speech("Hello", voice="rfk")[0].startswith(b"RIFF"))
                 gamer = str(provider.resolve_narrator_reference("gamer").resolve())

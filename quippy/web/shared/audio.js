@@ -168,6 +168,24 @@ function normalizeForSpeech(text) {
     .slice(0, 400);
 }
 
+// One retry and a hard deadline, so a stalled request cannot freeze narration.
+async function requestSpeech(body) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch("/api/voice/speak", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body), signal: AbortSignal.timeout?.(20000),
+      });
+      if (res.ok && (res.headers.get("content-type") || "").startsWith("audio/")) return res;
+      if (res.status >= 400 && res.status < 500) return res;
+    } catch (err) {
+      if (attempt || err.name === "TimeoutError") throw err;
+    }
+    if (!attempt) await new Promise((r) => setTimeout(r, 700));
+  }
+  return new Response(null, { status: 503 });
+}
+
 function chunkTextForSpeech(text, maxLen = 180) {
   const clean = normalizeForSpeech(text);
   if (!clean) return [];
@@ -529,7 +547,8 @@ export class QuippyAudio {
 
   _serverVoice() {
     if (this.personality === "duo") return "sidekick";
-    return ["custom", "gamer", "rfk", "quipity", "sidekick"].includes(this.personality) ? this.personality : null;
+    if (["gamer", "rfk"].includes(this.personality)) return "quipity";
+    return ["custom", "quipity", "sidekick"].includes(this.personality) ? this.personality : null;
   }
 
   _syncVoiceSession() {
@@ -557,11 +576,7 @@ export class QuippyAudio {
     }
     const token = seqToken === null ? this._speechSeqToken : seqToken;
     try {
-      const ttsRes = await fetch("/api/voice/speak", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: spoken, voice, ...this._voiceSession }),
-      });
+      const ttsRes = await requestSpeech({ text: spoken, voice, ...this._voiceSession });
       if (token !== this._speechSeqToken || this.muted || this.personality !== personality) return;
       if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
         const played = await this._playAudioResponse(ttsRes, token);
@@ -636,11 +651,7 @@ export class QuippyAudio {
       if (voice) {
         if (line) {
           try {
-            const ttsRes = await fetch("/api/voice/speak", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ text: normalizeForSpeech(line), cue, voice, ...this._voiceSession }),
-            });
+            const ttsRes = await requestSpeech({ text: normalizeForSpeech(line), cue, voice, ...this._voiceSession });
             if (token !== this._speechSeqToken || this.personality !== personality || this.muted) return;
             if (ttsRes.ok && (ttsRes.headers.get("content-type") || "").startsWith("audio/")) {
               const played = await this._playAudioResponse(ttsRes, token);

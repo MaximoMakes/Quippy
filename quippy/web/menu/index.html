@@ -108,7 +108,7 @@ body { padding:clamp(18px,4vw,64px); justify-content:center; }
     <div class="classic-setup">
       <div id="previewSetup" hidden><label for="rulesetSelect">Game rules</label><select id="rulesetSelect"><option value="original">Original rules</option><option value="7.0-preview">7.0 Preview — new gameplay</option></select><p id="previewDescription"></p></div>
       <div class="eyebrow">YOUR SHOW HOST</div><h3>Choose a narrator</h3>
-      <select id="setupNarrator" aria-label="Narrator"><option value="custom">My Voice (Custom)</option><option value="quipity">Quipity — warm &amp; witty</option><option value="sidekick">Sidekick — clever &amp; deadpan</option><option value="duo">Sidekick &amp; Quipity — co-hosts</option><option value="gamer">Markiplier (synthetic AI voice)</option><option value="rfk">RFK Jr. (synthetic AI voice)</option><option value="browser">Browser voice</option></select>
+      <select id="setupNarrator" aria-label="Narrator"><option value="custom">My Voice (Custom)</option><option value="quipity">Quipity — warm &amp; witty</option><option value="sidekick">Sidekick — clever &amp; deadpan</option><option value="duo">Sidekick &amp; Quipity — co-hosts</option><option value="browser">Browser voice</option></select>
       <p id="setupSummary" aria-live="polite"></p><button id="galleryCreateBtn" type="button">Create room</button>
     </div>
   </section>
@@ -171,7 +171,7 @@ async function loadModes() {
     }
     sel.value="classic";
     mountGallery($("modeGallery"),sel,data.modes||[],id=>{
-      $("rulesetSelect").value="original";
+      $("rulesetSelect").value="7.0-preview";
       const info=modeInfo(id);$("chosenMode").textContent=info[1]+" — "+info[2];
       $("hostCreateBtn").textContent="Host "+info[1];
       updateSetup();

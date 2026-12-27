@@ -107,8 +107,6 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
           <option value="duo">Sidekick &amp; Quipity — co-hosts</option>
       <option value="sidekick">Sidekick — clever &amp; deadpan</option>
       <option value="quipity">Quipity — warm &amp; witty</option>
-      <option value="gamer">Markiplier (synthetic AI voice)</option>
-      <option value="rfk">RFK Jr. (synthetic AI voice)</option>
       <option value="custom">My Voice (Custom)</option>
           <option value="professional">The Professional</option>
           <option value="reggie">Reggie</option>
@@ -136,7 +134,7 @@ header { padding:0 0 18px; border-bottom:1px solid var(--card-border); }
   <section class="card">
     <h3>Party Playlist</h3>
     <p>Queue show modes; advance after the game without making a new room.</p>
-    <select id="playlistMode"><option value="classic">Classic</option><option value="player_prompts">Player Prompts</option><option value="court_of_quippy">Court</option><option value="context_collapse">Context Collapse</option><option value="quippy_news">News Network</option></select>
+    <select id="playlistMode"><option value="classic">Classic</option><option value="player_prompts">Player Prompts</option><option value="court_of_quippy">Petty Court</option><option value="context_collapse">Context Collapse</option><option value="quippy_news">News Network</option></select>
     <div class="row"><button id="playlistAdd" class="quiet">Add</button><button id="playlistSave">Save Queue</button><button id="playlistClear" class="quiet">Clear</button><button id="previewQueue" class="quiet">7.0 trial playlist</button></div>
     <label>Party night <select id="partyNight"><option value="">Pick a preset</option></select></label><p id="playlistList"></p><button id="playlistNext">Next Playlist Game</button><p id="playlistStatus"></p>
   </section>
@@ -343,7 +341,7 @@ $("nextRoundBtn").onclick = () => sock.send("next_round", {});
 $("endBtn").onclick = () => { if (confirm("End the current game?")) sock.send("end_game", {}); };
 $("lobbyBtn").onclick = () => sock.send("return_lobby", {});
 $("rulesetSelect").onchange = e=>sock.send("switch_mode",{mode:cur.mode,ruleset:e.target.value});
-$("modeSelect").onchange = (e) => sock.send("switch_mode", { mode: e.target.value });
+$("modeSelect").onchange = (e) => sock.send("switch_mode", { mode: e.target.value, ruleset: cur.modes?.find(m=>m.id===e.target.value)?.rulesets?.some(r=>r.id==="7.0-preview") ? "7.0-preview" : "original" });
 $("packSelect").onchange = (e) => sock.send("select_pack", { pack: e.target.value });
 $("matureToggle").onchange = (e) => sock.send("select_pack", { pack: !e.target.checked && cur?.packs?.find(p=>p.id===$("packSelect").value)?.rating==="mature" ? "all" : $("packSelect").value, include_mature: e.target.checked });
 $("anonToggle").onchange = (e) => sock.send("configure", { anonymous_results: e.target.checked });

@@ -192,6 +192,7 @@ body { justify-content:flex-start; min-height:100dvh; padding-top:max(26px,env(s
 
 <script type="module">
 import { QuippySocket } from "/shared/quippy-ws.js";
+import { reactionBar } from "/shared/party-fx.js";
 import { applyMode } from "/shared/mode-gallery.js";
 import { renderActionControls, setActionDisabled } from "/shared/action-board.js";
 
@@ -342,6 +343,7 @@ function connectSocket(roomCode, token) {
     },
   });
   sock.connect();
+  reactionBar(sock);
 }
 
 function renderState(s) {

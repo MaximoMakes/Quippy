@@ -73,8 +73,8 @@ class ModeRegistry:
         return [
             {
                 "id": cls.mode_id,
-                "name": cls.display_name,
-                "description": cls.description,
+                "name": self._previews.get(cls.mode_id, cls).display_name,
+                "description": self._previews.get(cls.mode_id, cls).description,
                 "min_players": cls.min_players,
                 "max_players": cls.max_players,
                 "rulesets": [{"id": "original", "name": "Original rules", "min_players": cls.min_players, "max_players": cls.max_players}] + ([

@@ -2,10 +2,10 @@
 export const MODE_ART = {
  classic:["QUIP!","Classic Quippy","The original comedy showdown — choose from the entire prompt collection.","speech","#655178","#f3d98b"],
  player_prompts:["YOUR TURN","Player Prompts","You write the questions. Everyone else brings the chaos.","pencil","#466b70","#e6cda0"],
- court_of_quippy:["THE COURT","The Court of Quippy","Absurd cases. Two arguments. One ridiculous verdict.","court","#542c31","#e7c38a"],
+ court_of_quippy:["PETTY COURT","Petty Court","Accuse a friend. They get six words to survive.","court","#542c31","#e7c38a"],
  context_collapse:["CONTEXT / COLLAPSE","Context Collapse","Three writers. One spectacular misunderstanding.","chain","#273756","#b9f2bc"],
- quippy_news:["QNN","Quippy News Network","Breaking news from an entirely fictional world.","news","#233b61","#ffb4a8"],
- the_defendant:["ON TRIAL","The Defendant","Two legal sides, surprise jury exhibits, rebuttals, and a neutral verdict.","court","#694535","#e7c38a"],
+ quippy_news:["LIVE ON AIR","Cursed Teleprompter","Their nonsense is your headline.","news","#233b61","#ffb4a8"],
+ the_defendant:["SKETCH THE SUSPECT","Worst Witness","Useless descriptions, incriminating drawings.","court","#694535","#e7c38a"],
  terrible_investments:["BAD IDEAS","Terrible Investments","Pitch, sabotage, pivot and invest as your company cash reserves carry across rounds.","chart","#355e4c","#d4eda7"],
  certified_liar:["TRUE?","Certified Liar","Fact-check claims, build a streak, and spend only two high-stakes chips.","speech","#55466c","#f4bf9b"],
  absolute_cinema:["TAKE ONE","Absolute Cinema","Three genres, director notes, co-written scripts and a narrated premiere.","film","#42405c","#ffcb83"],

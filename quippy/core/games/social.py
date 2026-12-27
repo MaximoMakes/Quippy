@@ -102,6 +102,20 @@ class Hive(Session):
         ("Choose a mascot", ["Duck", "Fox", "Sloth", "Shark"]),
         ("A day off?", ["Museum", "Beach", "Concert", "Library"]),
         ("Spend a windfall", ["Espresso machine", "Skis", "Laptop", "Robot parts"]),
+        ("Worst roommate habit", ["Dish tower", "3am blender", "Borrows socks", "Speakerphone"]),
+        ("Survive a zombie week in", ["Supermarket", "Castle", "Cruise ship", "Library"]),
+        ("Secretly rehearses", ["Award speech", "Comeback", "Interview", "Villain laugh"]),
+        ("First thing to sell their soul for", ["Free flights", "Perfect sleep", "No emails", "Endless fries"]),
+        ("Gets banned from a museum for", ["Touching", "Narrating", "Snacking", "Posing"]),
+        ("Pick a suspicious hobby", ["Ferret racing", "Extreme ironing", "Cheese diary", "Pigeon PR"]),
+        ("Starting a cult about", ["Soup", "Naps", "Spreadsheets", "Geese"]),
+        ("In a heist they are the", ["Planner", "Driver", "Distraction", "Snack person"]),
+        ("Hill they will die on", ["Pineapple pizza", "Oxford comma", "Cats rule", "Socks in bed"]),
+        ("Text they dread", ["We need to talk", "Call me", "Is this you?", "Quick favour"]),
+        ("Would be famous for", ["A meltdown", "A recipe", "A dance", "A lawsuit"]),
+        ("Desert island item", ["Hammock", "Hot sauce", "Ukulele", "Volleyball"]),
+        ("Unforgivable movie crime", ["Spoilers", "Phone glow", "Loud chips", "Explaining plot"]),
+        ("Boss fight they'd lose", ["Self-checkout", "Printer", "Fitted sheet", "Parallel parking"]),
     ]
 
     def begin(self):

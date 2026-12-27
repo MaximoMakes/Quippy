@@ -63,7 +63,7 @@ _POCKET_CACHE: dict[str, Any] = {
 
 # Stock speakers and authorized, explicitly synthetic game narrators.
 NARRATOR_PRESETS = {"quipity": "alba", "sidekick": "marius"}
-REFERENCE_NARRATORS = {"gamer": "gamer.wav", "rfk": "rfk.wav"}
+REFERENCE_NARRATORS: dict[str, str] = {}
 
 _REFERENCE_DIR = None
 _REFERENCE_LOCK = threading.Lock()
@@ -239,11 +239,37 @@ def _shape_quipity(wav_bytes: bytes) -> bytes:
         return wav_bytes
 
 
+_SLANG = {"lmao": "laughing my head off", "lmfao": "laughing my head off", "idk": "I don't know",
+          "omg": "oh my god", "btw": "by the way", "tbh": "to be honest", "ngl": "not gonna lie"}
+
+
+def _speakable(text: str) -> str:
+    """Turn things a small TTS model garbles into plain words."""
+    text = re.sub(r"(?:https?://|www\.)\S+", "a link", text)
+    stripped = re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D\u20E3]", " ", text)
+    if not re.search(r"\w", stripped) and stripped != text:
+        return "Some emojis."
+    text = stripped.replace("→", " to ").replace("•", ", ").replace("·", ", ")
+    letters = [c for c in text if c.isalpha()]
+    if len(text.split()) >= 3 and len(letters) >= 8 and all(c.isupper() for c in letters):
+        text = text.lower()
+        text = text[:1].upper() + text[1:]
+        text = re.sub(r"\bi\b", "I", text)
+    text = re.sub(r"\bw/(?=\s)", "with", text)
+    text = text.replace("&", " and ").replace("%", " percent")
+    text = re.sub(r"#(?=[A-Za-z])", "hashtag ", text)
+    text = re.sub(r"@(?=[A-Za-z])", "at ", text)
+    text = re.sub(r"\b(" + "|".join(_SLANG) + r")\b", lambda m: _SLANG[m.group().lower()], text, flags=re.I)
+    # "noooooooo" and "xxxxxxxx" otherwise run on or cut off.
+    return re.sub(r"([A-Za-z])\1{3,}", r"\1\1\1", text)
+
+
 def prepare_spoken_text(text: str) -> str:
     """Improve pronunciation without rewriting player jokes or screen text."""
     text = unicodedata.normalize("NFKC", text)
     text = text.translate(str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "—": ", ", "–": ", ", "…": ". "}))
     text = re.sub(r"_+", " blank ", text)
+    text = _speakable(text)
     # Pronunciation aliases apply only to well-known game/technical terms.
     aliases = {"Quippy": "Kwippy", "Quipity": "Kwipity", "QNN": "Q N N",
                "AI": "A I", "CPU": "C P U", "GPU": "G P U", "QR": "Q R",
@@ -363,8 +389,6 @@ def _native_speech(text, speaker):
         if audio and _native_clip_ok(audio[0], chunk):
             clips.append(audio[0])
             continue
-        if native_voice.backing_off():
-            return None
         _LOG.warning("Native narrator clip was incomplete or invalid; retrying once")
         audio = native_voice.synthesize(chunk, speaker)
         if not audio or not _native_clip_ok(audio[0], chunk):
