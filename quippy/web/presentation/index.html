@@ -205,6 +205,8 @@ header .brandmark { color:#f4e8cb; text-shadow:3px 3px 0 #16121e; }
 
 <script type="module">
 import { floatReaction, celebrate } from "/shared/party-fx.js";
+import { createStage } from "/shared/stage.js";
+const set = createStage((...a) => avatarHtml(...a));
 import { QuippySocket } from "/shared/quippy-ws.js";
 import { QuippyAudio } from "/shared/audio.js";
 import { HighlightReel, ShowCommentary } from "/shared/show-extras.js";
@@ -215,7 +217,7 @@ const $ = (id) => document.getElementById(id);
 const reel = new HighlightReel();
 const commentary = new ShowCommentary();
 const audio = new QuippyAudio({
-  onSubtitle: txt => { $("subtitleBar").textContent = txt; },
+  onSubtitle: txt => { $("subtitleBar").textContent = txt; set.talk(txt); },
   onClip: (buf,type) => {
     if ($("captureReel").checked && lastState && lastState.allowCapture!==false && ["voting","reveal","final_voting","final_reveal","best_quip"].includes(lastState.phase)) {
       reel.clip(buf,type,$("subtitleBar").textContent);
@@ -351,12 +353,13 @@ async function boot() {
         $("narratorSelect").value=audio.personality;
         audio.setVoiceSession(roomCode,presToken);
       }
+      set.update(s);
       render(s, joinUrl);
       celebrate(s);
     },
     onStatus: status => { if (status === "connected" && initializedVoice) audio._syncVoiceSession(); },
   });
-  ws.onReact = m => floatReaction(m.emoji, m.name);
+  ws.onReact = m => { floatReaction(m.emoji, m.name); set.cheer(m.name); };
   ws.connect();
 }
 
@@ -408,6 +411,7 @@ function maybeNarrateAnswers(s) {
       if (isReadableAnswer(bq.answer)) lines.push(`${bq.author} answered: ${bq.answer}`);
     }
   }
+  if (audio.readAnswersEnabled && set.line()) lines.unshift(set.line());
   // Completion is sent only after the cue AND all requested answer audio ends.
   const reaction = s.ruleset==="7.0-preview"?"":commentary.reaction(s);
   audio.narratePhase(s.phase, lines, s.matchup?.landslide, reaction, !s.extraMode || s.phase==="lobby" || (s.phase==="winner_celebration" && !s.noPoints))

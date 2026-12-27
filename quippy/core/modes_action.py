@@ -159,6 +159,7 @@ class ActionGame(_BasePartyMode):
         out["gameInstructions"]=self.instructions
         if self.phase != Phase.LOBBY:
             out["actionBoard"] = self.public()
+            out["readyIds"] = list(self.submissions)
             if self.no_points:
                 out["teamGame"]=True
             if self.mode_id != "understaffed":
