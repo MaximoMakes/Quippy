@@ -206,6 +206,8 @@ header .brandmark { color:#f4e8cb; text-shadow:3px 3px 0 #16121e; }
 <script type="module">
 import { floatReaction, celebrate } from "/shared/party-fx.js";
 import { createStage } from "/shared/stage.js";
+import { createGameShow } from "/shared/gameshow.js";
+const gameShow = createGameShow(() => !audio.muted);
 const set = createStage((...a) => avatarHtml(...a));
 import { QuippySocket } from "/shared/quippy-ws.js";
 import { QuippyAudio } from "/shared/audio.js";
@@ -354,6 +356,7 @@ async function boot() {
         audio.setVoiceSession(roomCode,presToken);
       }
       set.update(s);
+      gameShow(s);
       render(s, joinUrl);
       celebrate(s);
     },
